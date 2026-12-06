@@ -50,11 +50,11 @@ function cors(res) {
 
 // Encaminha a sinalização de vídeo ao COR com o header Origin e devolve com CORS.
 // Expõe o header Link (ICE servers/TURN) para o browser poder lê-lo.
-async function proxySignal(target, contentType, body, res) {
+async function proxySignal(target, contentType, body, res, extraHeaders = {}) {
     try {
         const r = await fetch(target, {
             method: 'POST',
-            headers: { ...COR_HEADERS, 'Content-Type': contentType },
+            headers: { ...COR_HEADERS, 'Content-Type': contentType, ...extraHeaders },
             body
         });
         const text = await r.text();
@@ -98,7 +98,7 @@ app.options(['/session/start/:apiId', '/whep/:sessionId', '/heartbeat', '/stop']
 app.post('/session/start/:apiId', rawBody, (req, res) =>
     proxySignal(`${PLAYER}/session/start/${encodeURIComponent(req.params.apiId)}/`, 'application/json', '{}', res));
 app.post('/whep/:sessionId', rawBody, (req, res) =>
-    proxySignal(`${PLAYER}/whep/${encodeURIComponent(req.params.sessionId)}/`, 'application/sdp', req.body || '', res));
+    proxySignal(`${PLAYER}/whep/`, 'application/sdp', req.body || '', res, { 'X-Camera-Session': req.params.sessionId }));
 app.post('/heartbeat', rawBody, (req, res) =>
     proxySignal(`${PLAYER}/session/heartbeat/`, 'application/json', req.body || '{}', res));
 app.post('/stop', rawBody, (req, res) =>

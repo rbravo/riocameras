@@ -7,7 +7,7 @@
 //
 // Fluxo novo do COR (não há mais token/streamUrl):
 //   POST {origin}/api/camera/player/session/start/{apiId}/  {}        -> { sessionId }
-//   POST {origin}/api/camera/player/whep/{sessionId}/  (SDP offer)    -> SDP answer
+//   POST {origin}/api/camera/player/whep/  (SDP offer + X-Camera-Session) -> SDP answer
 //   POST {origin}/api/camera/player/session/stop/      {sessionId}
 // A sinalização exige header Origin same-origin (o COR responde 403 sem ele) e
 // não libera CORS. Por isso o checker sobe um servidor local que injeta o Origin
@@ -94,13 +94,13 @@ function readBody(req) {
 
 // Faz a chamada ao COR. rateLimit: gasta um token antes (só no session/start).
 // retries: nº de retentativas em 429/502/503/504 (throttle/transiente).
-async function corFetch(target, contentType, body, { rateLimit = false, retries = 0 } = {}) {
+async function corFetch(target, contentType, body, { rateLimit = false, retries = 0, extraHeaders = {} } = {}) {
   let attempt = 0;
   while (true) {
     if (rateLimit) await takeToken();
     let r;
     try {
-      r = await fetch(target, { method: 'POST', headers: { ...COR_HEADERS, 'Content-Type': contentType }, body });
+      r = await fetch(target, { method: 'POST', headers: { ...COR_HEADERS, 'Content-Type': contentType, ...extraHeaders }, body });
     } catch (e) {
       if (attempt++ < retries) { await sleep(Math.min(8000, 400 * 2 ** attempt) + Math.random() * 300); continue; }
       throw e;
@@ -141,7 +141,7 @@ function makeServer() {
       if (req.method === 'POST' && u.startsWith('/whep/')) {
         const sid = decodeURIComponent(u.slice('/whep/'.length));
         const sdp = await readBody(req);
-        const r = await corFetch(`${COR}/api/camera/player/whep/${encodeURIComponent(sid)}/`, 'application/sdp', sdp, { retries: 3 });
+        const r = await corFetch(`${COR}/api/camera/player/whep/`, 'application/sdp', sdp, { retries: 3, extraHeaders: { 'X-Camera-Session': sid } });
         return sendResp(r, res);
       }
       if (req.method === 'POST' && u === '/heartbeat') {

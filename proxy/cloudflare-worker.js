@@ -45,7 +45,7 @@ export default {
       }
       if (p.startsWith('/whep/')) {
         const sid = decodeURIComponent(p.slice('/whep/'.length));
-        return proxy(`${PLAYER}/whep/${encodeURIComponent(sid)}/`, 'application/sdp', await request.text());
+        return proxy(`${PLAYER}/whep/`, 'application/sdp', await request.text(), { 'X-Camera-Session': sid });
       }
       if (p === '/heartbeat') return proxy(`${PLAYER}/session/heartbeat/`, 'application/json', await request.text());
       if (p === '/stop') return proxy(`${PLAYER}/session/stop/`, 'application/json', await request.text());
@@ -73,11 +73,11 @@ export default {
 
 // Encaminha a sinalização ao COR com o header Origin e devolve com CORS.
 // Expõe o header Link (ICE servers/TURN) para o browser poder lê-lo.
-async function proxy(target, contentType, body) {
+async function proxy(target, contentType, body, extraHeaders = {}) {
   try {
     const r = await fetch(target, {
       method: 'POST',
-      headers: { ...COR_HEADERS, 'Content-Type': contentType },
+      headers: { ...COR_HEADERS, 'Content-Type': contentType, ...extraHeaders },
       body
     });
     const text = await r.text();
