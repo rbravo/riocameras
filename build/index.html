@@ -450,6 +450,87 @@
             to { transform: rotate(360deg); }
         }
 
+        /* Dica ao lado do botão de localização, com seta apontando para ele */
+        .rc-locate-ctl {
+            position: relative;
+        }
+
+        .rc-locate-hint {
+            position: absolute;
+            right: calc(100% + 12px);
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            width: max-content;
+            max-width: min(230px, calc(100vw - 80px));
+            padding: 6px 6px 6px 12px;
+            border-radius: 10px;
+            background: #1f2327;
+            border: 1px solid var(--line-2);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+            animation: rc-hint-in 0.25s ease-out, rc-hint-nudge 1.4s ease-in-out 0.8s 2;
+        }
+
+        .rc-locate-hint::after {
+            content: '';
+            position: absolute;
+            right: -6px;
+            top: 50%;
+            width: 10px;
+            height: 10px;
+            background: #1f2327;
+            border-top: 1px solid var(--line-2);
+            border-right: 1px solid var(--line-2);
+            transform: translateY(-50%) rotate(45deg);
+        }
+
+        .rc-locate-hint-text {
+            padding: 0;
+            border: 0;
+            background: none;
+            color: var(--text);
+            font: inherit;
+            font-size: 12px;
+            line-height: 1.35;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .rc-locate-hint-close {
+            flex: none;
+            width: 24px;
+            height: 24px;
+            border: 0;
+            border-radius: 6px;
+            background: none;
+            color: var(--muted);
+            font-size: 16px;
+            line-height: 1;
+            cursor: pointer;
+        }
+
+        .rc-locate-hint-close:hover {
+            background: #2a2e33;
+            color: var(--text);
+        }
+
+        @keyframes rc-hint-in {
+            from { opacity: 0; transform: translate(-6px, -50%); }
+            to { opacity: 1; transform: translate(0, -50%); }
+        }
+
+        /* "cutucada" na direção do botão para chamar atenção */
+        @keyframes rc-hint-nudge {
+            0%, 100% { transform: translate(0, -50%); }
+            50% { transform: translate(4px, -50%); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .rc-locate-hint { animation: none; }
+        }
+
         .geo-toast {
             position: absolute;
             left: 50%;
@@ -1724,7 +1805,31 @@
         let autoGeoFlying = false;
         let userLocLayer = null;
         let locateBtnEl = null;
+        let locateHintEl = null;
         let geoToastTimer = null;
+        const LOCATE_HINT_KEY = 'rc-locate-hint-off';
+
+        // Dica apontando para o botão de localização. Aparece depois que as câmeras
+        // carregam, só se a permissão ainda não foi pedida (liberada = o mapa já
+        // centraliza sozinho; negada = o botão não funcionaria). Some de vez
+        // (localStorage) quando a pessoa usa o botão ou fecha a dica.
+        function maybeShowLocateHint() {
+            if (!locateHintEl) return;
+            try { if (localStorage.getItem(LOCATE_HINT_KEY)) return; } catch (e) { }
+            const show = () => { locateHintEl.hidden = false; };
+            if (navigator.permissions && navigator.permissions.query) {
+                navigator.permissions.query({ name: 'geolocation' })
+                    .then((p) => { if (p.state === 'prompt') show(); })
+                    .catch(show);
+            } else {
+                show();
+            }
+        }
+
+        function hideLocateHint() {
+            if (locateHintEl) locateHintEl.hidden = true;
+            try { localStorage.setItem(LOCATE_HINT_KEY, '1'); } catch (e) { }
+        }
         map.once('dragstart', () => { userInteracted = true; });
         map.on('zoomstart', () => { if (!autoGeoFlying) userInteracted = true; });
 
@@ -1751,7 +1856,13 @@
             userLocLayer = L.marker([lat, lon], { icon, interactive: false, keyboard: false, zIndexOffset: 500 }).addTo(map);
         }
 
-        function requestUserLocation({ auto = false } = {}) {
+        // Pedido pelo botão: timeout folgado e baixa precisão (rede/Wi-Fi, que
+        // responde rápido e basta para centralizar o mapa). No Chrome o tempo em
+        // que o pedido de permissão fica aberto conta no timeout: com 10s e alta
+        // precisão, quem demorava a clicar em "Permitir" via o 1º clique falhar e
+        // só o 2º funcionar. Se mesmo assim der timeout/indisponível, tenta 1x de
+        // novo aceitando uma posição antiga em cache.
+        function requestUserLocation({ auto = false, retry = false } = {}) {
             if (!navigator.geolocation) {
                 if (!auto) showGeoToast('Seu navegador não suporta geolocalização.');
                 return;
@@ -1772,6 +1883,11 @@
                     map.flyTo([lat, lon], Math.max(map.getZoom(), 15), { duration: 0.8 });
                 },
                 (err) => {
+                    // 1 = permissão negada (tentar de novo não adianta)
+                    if (!auto && !retry && err && err.code !== 1) {
+                        requestUserLocation({ retry: true });
+                        return;
+                    }
                     if (locateBtnEl) locateBtnEl.classList.remove('is-loading');
                     if (auto) return; // silencioso na abertura automática
                     const msg = err && err.code === 1
@@ -1779,7 +1895,9 @@
                         : 'Não foi possível obter sua localização agora.';
                     showGeoToast(msg);
                 },
-                { enableHighAccuracy: !auto, timeout: auto ? 8000 : 10000, maximumAge: auto ? 300000 : 60000 }
+                auto ? { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
+                    : retry ? { enableHighAccuracy: false, timeout: 15000, maximumAge: Infinity }
+                        : { enableHighAccuracy: false, timeout: 30000, maximumAge: 60000 }
             );
         }
 
@@ -1787,19 +1905,38 @@
             const LocateControl = L.Control.extend({
                 options: { position: 'bottomright' },
                 onAdd() {
-                    const box = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
-                    const btn = L.DomUtil.create('a', 'rc-locate-btn', box);
+                    const box = L.DomUtil.create('div', 'leaflet-control rc-locate-ctl');
+                    const bar = L.DomUtil.create('div', 'leaflet-bar', box);
+                    const btn = L.DomUtil.create('a', 'rc-locate-btn', bar);
                     btn.href = '#';
                     btn.setAttribute('role', 'button');
                     btn.title = 'Centralizar na minha localização';
                     btn.setAttribute('aria-label', 'Centralizar na minha localização');
                     btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="7"/></svg>';
+
+                    // Dica apontando para o botão (veja maybeShowLocateHint)
+                    const hint = L.DomUtil.create('div', 'rc-locate-hint', box);
+                    hint.hidden = true;
+                    const verb = window.matchMedia('(pointer: coarse)').matches ? 'Toque' : 'Clique';
+                    hint.innerHTML = `
+                        <button type="button" class="rc-locate-hint-text">${verb} aqui para centralizar o mapa na sua posição</button>
+                        <button type="button" class="rc-locate-hint-close" title="Fechar" aria-label="Fechar dica">×</button>`;
+
                     L.DomEvent.disableClickPropagation(box);
-                    L.DomEvent.on(btn, 'click', (e) => {
+                    L.DomEvent.disableScrollPropagation(box);
+                    const locate = (e) => {
                         L.DomEvent.preventDefault(e);
+                        hideLocateHint();
                         requestUserLocation({ auto: false });
+                    };
+                    L.DomEvent.on(btn, 'click', locate);
+                    L.DomEvent.on(hint.querySelector('.rc-locate-hint-text'), 'click', locate);
+                    L.DomEvent.on(hint.querySelector('.rc-locate-hint-close'), 'click', (e) => {
+                        L.DomEvent.preventDefault(e);
+                        hideLocateHint();
                     });
                     locateBtnEl = btn;
+                    locateHintEl = hint;
                     return box;
                 }
             });
@@ -2812,6 +2949,7 @@
             setTimeout(() => { loadingEl.hidden = true; }, 300);
             // Só faz sentido pedir para tocar numa câmera depois que elas aparecem
             mHint.hidden = !!selected;
+            maybeShowLocateHint();
         }
 
         // Mensagem para o visitante (o detalhe técnico vai para o console)
