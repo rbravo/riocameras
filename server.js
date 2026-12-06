@@ -76,13 +76,67 @@ const rawBody = express.text({ type: () => true, limit: '2mb' });
 // Servir arquivos estáticos da pasta public
 app.use(express.static('public'));
 
+// ---- Câmeras 24h complementares do YouTube (auto-resolvidas em background) ----
+const EXTRA_YT_CAMERAS = [
+    { apiId: 'YT0001', nome: 'PRAIA DE COPACABANA - POSTO 3 (ORLA)', lat: -22.9688, lon: -43.1782, channelId: 'UChWGYkK0I8U83C0FxAxWy4w', match: /posto\s*3/i, fallbackVideoId: 'mWJXvFSirAc' },
+    { apiId: 'YT0002', nome: 'PRAIA DE COPACABANA - POSTO 6 (ORLA)', lat: -22.9842, lon: -43.1892, channelId: 'UChWGYkK0I8U83C0FxAxWy4w', match: /^(?!.*panorama).*posto\s*6/i, fallbackVideoId: 'A9Ztonz1Lgs' },
+    { apiId: 'YT0003', nome: 'PRAIA DE COPACABANA - POSTO 6 (PANORAMA)', lat: -22.9830, lon: -43.1899, channelId: 'UChWGYkK0I8U83C0FxAxWy4w', match: /panorama.*posto\s*6/i, fallbackVideoId: 'Bz9Hkrk1NcY' },
+    { apiId: 'YT0004', nome: 'AEROPORTO SANTOS DUMONT (SDU)', lat: -22.9105, lon: -43.1631, channelId: 'UCNKQAsFBh59t4IixJDJYz-Q', match: /santos\s*dumont|\bsdu\b/i, fallbackVideoId: 'midlOgNUlmw' },
+    { apiId: 'YT0005', nome: 'AEROPORTO INTERNACIONAL DO GALEÃO (GIG)', lat: -22.8099, lon: -43.2506, channelId: 'UCNKQAsFBh59t4IixJDJYz-Q', match: /gale[aã]o|\bgig\b/i, fallbackVideoId: 'Uo_D_8HeORI' }
+];
+const ytResolved = new Map(); // apiId -> { videoId, online }
+EXTRA_YT_CAMERAS.forEach(c => ytResolved.set(c.apiId, { videoId: c.fallbackVideoId, online: true }));
+
+async function refreshYouTubeStreams() {
+    const channels = [...new Set(EXTRA_YT_CAMERAS.map(c => c.channelId))];
+    for (const cid of channels) {
+        try {
+            const r = await fetch(`https://www.youtube.com/channel/${cid}/streams`, {
+                headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'pt-BR,pt;q=0.9' },
+                signal: AbortSignal.timeout(7000)
+            });
+            if (!r.ok) continue;
+            const html = await r.text();
+            const m = html.match(/var ytInitialData = (\{[\s\S]*?\});<\/script>/);
+            if (!m) continue;
+            const data = JSON.parse(m[1]);
+            const liveList = [];
+            const walk = (node) => {
+                if (!node || typeof node !== 'object') return;
+                const vr = node.videoRenderer || node.gridVideoRenderer;
+                if (vr && vr.videoId) {
+                    const title = (vr.title && vr.title.runs ? vr.title.runs.map(x => x.text).join('') : (vr.title && vr.title.simpleText)) || '';
+                    const txt = JSON.stringify(vr.badges || []) + JSON.stringify(vr.thumbnailOverlays || []);
+                    if (txt.includes('"style":"LIVE"') || txt.includes('"LIVE"')) liveList.push({ videoId: vr.videoId, title });
+                }
+                for (const v of Object.values(node)) walk(v);
+            };
+            walk(data);
+            for (const cam of EXTRA_YT_CAMERAS.filter(c => c.channelId === cid)) {
+                const found = liveList.find(v => cam.match.test(v.title));
+                if (found) ytResolved.set(cam.apiId, { videoId: found.videoId, online: true });
+                else if (liveList.length > 0) ytResolved.set(cam.apiId, { videoId: (ytResolved.get(cam.apiId) || {}).videoId || cam.fallbackVideoId, online: false });
+            }
+        } catch (e) { /* mantém cache anterior */ }
+    }
+}
+refreshYouTubeStreams();
+setInterval(refreshYouTubeStreams, 30 * 60 * 1000);
+
+function getExtraYouTubeCameras() {
+    return EXTRA_YT_CAMERAS.map(c => {
+        const st = ytResolved.get(c.apiId) || { videoId: c.fallbackVideoId, online: true };
+        return { apiId: c.apiId, cameraId: c.apiId, nome: c.nome, lat: c.lat, lon: c.lon, source: 'youtube', youtubeVideoId: st.videoId, ytOnline: st.online };
+    });
+}
+
 // Proxy da LISTA (adiciona CORS). Em dev, o site aponta CAMERAS_LIST aqui.
 app.get('/api/cameras-live', async (req, res) => {
     try {
         const data = await cachedFull(COR_API + '?limit=0', 120000);
         cors(res);
         res.set('Cache-Control', 'public, max-age=120');
-        res.json(data);
+        res.json([...(Array.isArray(data) ? data : []), ...getExtraYouTubeCameras()]);
     } catch (e) {
         res.status(502).json({ error: 'Falha ao buscar câmeras na origem', detail: String(e) });
     }
