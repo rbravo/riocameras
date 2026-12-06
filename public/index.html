@@ -424,6 +424,108 @@
             background: #26292e !important;
         }
 
+        .rc-locate-btn {
+            display: flex !important;
+            align-items: center;
+            justify-content: center;
+            width: 30px;
+            height: 30px;
+        }
+
+        .rc-locate-btn svg {
+            width: 16px;
+            height: 16px;
+            stroke: currentColor;
+            fill: none;
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        .rc-locate-btn.is-loading svg {
+            animation: rc-spin 0.9s linear infinite;
+        }
+
+        @keyframes rc-spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .geo-toast {
+            position: absolute;
+            left: 50%;
+            bottom: 20px;
+            transform: translateX(-50%);
+            z-index: 950;
+            padding: 8px 14px;
+            border-radius: 999px;
+            background: rgba(27, 30, 34, 0.94);
+            border: 1px solid #3a3f46;
+            color: #eef0f2;
+            font-size: 12px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+            pointer-events: none;
+            white-space: nowrap;
+            max-width: calc(100% - 32px);
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Marcador de localização do usuário: cor coral + pulso radar + alvo (distinto das câmeras) */
+        .rc-user-loc {
+            background: transparent;
+            border: 0;
+            pointer-events: none;
+        }
+
+        .rc-user-loc-wrap {
+            position: relative;
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+        }
+
+        .rc-user-loc-pulse {
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            background: rgba(255, 77, 109, 0.35);
+            border: 1.5px solid rgba(255, 77, 109, 0.75);
+            animation: rc-user-pulse 2s ease-out infinite;
+        }
+
+        .rc-user-loc-core {
+            position: relative;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #ff4d6d;
+            border: 2.5px solid #ffffff;
+            box-shadow: 0 0 0 2px rgba(15, 17, 19, 0.7), 0 3px 10px rgba(255, 77, 109, 0.65);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .rc-user-loc-core::after {
+            content: '';
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: #ffffff;
+        }
+
+        @keyframes rc-user-pulse {
+            0% { transform: scale(0.45); opacity: 0.9; }
+            100% { transform: scale(1.35); opacity: 0; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .rc-user-loc-pulse { animation: none; opacity: 0.45; }
+        }
+
         /* Clusters de câmeras próximas (Leaflet.markercluster) */
         .rc-cluster {
             background: transparent;
@@ -1521,6 +1623,94 @@
             renderer: L.canvas({ padding: 0.5, tolerance: window.matchMedia('(pointer: coarse)').matches ? 10 : 3 })
         }).setView([-22.9997404, -43.3659929], 14);
 
+        // ---- Geolocalização nativa do navegador (sem API/token) ----------------
+        const isInRio = (lat, lon) => lat > -23.09 && lat < -22.74 && lon > -43.80 && lon < -43.09;
+        let userInteracted = false;
+        let autoGeoFlying = false;
+        let userLocLayer = null;
+        let locateBtnEl = null;
+        let geoToastTimer = null;
+        map.once('dragstart', () => { userInteracted = true; });
+        map.on('zoomstart', () => { if (!autoGeoFlying) userInteracted = true; });
+
+        function showGeoToast(msg) {
+            let el = mapWrap.querySelector('.geo-toast');
+            if (!el) {
+                el = document.createElement('div');
+                el.className = 'geo-toast';
+                mapWrap.appendChild(el);
+            }
+            el.textContent = msg;
+            if (geoToastTimer) clearTimeout(geoToastTimer);
+            geoToastTimer = setTimeout(() => { if (el && el.parentNode) el.remove(); }, 4000);
+        }
+
+        function renderUserLocation(lat, lon) {
+            if (userLocLayer) map.removeLayer(userLocLayer);
+            const icon = L.divIcon({
+                className: 'rc-user-loc',
+                html: '<div class="rc-user-loc-wrap"><span class="rc-user-loc-pulse"></span><span class="rc-user-loc-core"></span></div>',
+                iconSize: [36, 36],
+                iconAnchor: [18, 18]
+            });
+            userLocLayer = L.marker([lat, lon], { icon, interactive: false, keyboard: false, zIndexOffset: 500 }).addTo(map);
+        }
+
+        function requestUserLocation({ auto = false } = {}) {
+            if (!navigator.geolocation) {
+                if (!auto) showGeoToast('Seu navegador não suporta geolocalização.');
+                return;
+            }
+            if (!auto && locateBtnEl) locateBtnEl.classList.add('is-loading');
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    if (locateBtnEl) locateBtnEl.classList.remove('is-loading');
+                    const { latitude: lat, longitude: lon } = pos.coords;
+                    if (!isInRio(lat, lon)) {
+                        if (!auto) showGeoToast('Sua localização está fora do município do Rio de Janeiro.');
+                        return;
+                    }
+                    renderUserLocation(lat, lon);
+                    if (auto && (userInteracted || selected)) return;
+                    autoGeoFlying = true;
+                    map.once('moveend', () => { autoGeoFlying = false; });
+                    map.flyTo([lat, lon], Math.max(map.getZoom(), 15), { duration: 0.8 });
+                },
+                (err) => {
+                    if (locateBtnEl) locateBtnEl.classList.remove('is-loading');
+                    if (auto) return; // silencioso na abertura automática
+                    const msg = err && err.code === 1
+                        ? 'Permita o acesso à localização no navegador para centralizar no seu local.'
+                        : 'Não foi possível obter sua localização agora.';
+                    showGeoToast(msg);
+                },
+                { enableHighAccuracy: !auto, timeout: auto ? 8000 : 10000, maximumAge: auto ? 300000 : 60000 }
+            );
+        }
+
+        if (navigator.geolocation) {
+            const LocateControl = L.Control.extend({
+                options: { position: 'bottomright' },
+                onAdd() {
+                    const box = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+                    const btn = L.DomUtil.create('a', 'rc-locate-btn', box);
+                    btn.href = '#';
+                    btn.setAttribute('role', 'button');
+                    btn.title = 'Centralizar na minha localização';
+                    btn.setAttribute('aria-label', 'Centralizar na minha localização');
+                    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="7"/></svg>';
+                    L.DomEvent.disableClickPropagation(box);
+                    L.DomEvent.on(btn, 'click', (e) => {
+                        L.DomEvent.preventDefault(e);
+                        requestUserLocation({ auto: false });
+                    });
+                    locateBtnEl = btn;
+                    return box;
+                }
+            });
+            new LocateControl().addTo(map);
+        }
+
         L.control.zoom({ position: 'bottomright' }).addTo(map);
 
         // Esri Dark Gray (não precisa de chave). Os tiles vão até o zoom 16.
@@ -2509,6 +2699,7 @@
         }
 
         boot();
+        requestUserLocation({ auto: true });
     </script>
 </body>
 
