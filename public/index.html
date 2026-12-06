@@ -2149,7 +2149,13 @@
                 if (!wResp.ok) {
                     let msg = 'Câmera sem sinal ou offline';
                     try { const j = JSON.parse(answerSdp); if (j.error) msg = j.error; } catch (e) { }
-                    return retryOrFail(msg, !/codec/i.test(msg));
+                    // "has timed out" (ou o antigo "no stream is available") = o COR já
+                    // esperou ~10s pela câmera e ela está offline. Tentar de novo só
+                    // dobra a espera e abre outra sessão no COR (que tem rate limit):
+                    // testado em 06/12/2026, a 2ª tentativa falha igual.
+                    const offline = /timed out|no stream/i.test(msg);
+                    if (offline) msg = 'Câmera sem sinal ou offline';
+                    return retryOrFail(msg, !offline && !/codec/i.test(msg));
                 }
 
                 // Descoberta dos ICE servers (TURN) com cache de sessão.
