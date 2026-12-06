@@ -2459,9 +2459,11 @@
             // Sem status.json não há o que filtrar por status: só os chips de tipo.
             // A bolinha de cada chip mostra a cor dos pontos que ele controla
             // ("Ao vivo" pega os dois tipos: bolinha verde + azul).
+            const hasUnknown = countWhere((t, s) => s === 'unknown') > 0;
             const chipDefs = [
                 ...(hasStatus ? [
                     { group: 'status', value: 'online', label: 'Ao vivo', duo: [COLOR.online, COLOR.brt] },
+                    ...(hasUnknown ? [{ group: 'status', value: 'unknown', label: 'Não verificadas', swatch: COLOR.unknown, ring: COLOR.unknown }] : []),
                     { group: 'status', value: 'offline', label: 'Fora do ar', swatch: COLOR.offline, ring: COLOR.offline }
                 ] : []),
                 { group: 'type', value: 'brt', label: 'BRT', swatch: COLOR.brt, ring: COLOR.brt },
