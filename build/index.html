@@ -769,6 +769,15 @@
             object-fit: contain;
         }
 
+        .feed iframe.cam-iframe {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            border: 0;
+            background: #000;
+        }
+
         .feed-status {
             position: absolute;
             inset: 0;
@@ -1904,14 +1913,20 @@
         // (Worker em produção, server.js em dev), que injeta o Origin e devolve com
         // CORS. A mídia (WebRTC) conecta direto nos servidores do COR via ICE/TURN.
         //
-        //  >>> Troque WORKER_BASE pela URL do seu Worker depois de publicá-lo. <<<
-        const WORKER_BASE = 'https://rio-cameras-proxy.rafaelbravo.workers.dev';
+        //  Desde 06/12/2026 o COR bloqueia qualquer Cloudflare Worker, então em
+        //  produção usamos o server.js (Express) hospedado em PROXY_BASE, que tem
+        //  as mesmas rotas (/api/cameras-live, /session/start, /whep, /heartbeat,
+        //  /stop) e libera CORS. O Worker antigo ficava em
+        //  https://rio-cameras-proxy.rafaelbravo.workers.dev (lista em "/").
+        const PROXY_BASE = 'https://riocameras.robertolins.dev';
 
-        // Em dev (localhost) usa o proxy do server.js; em produção usa o Worker.
+        // Em dev (localhost) ou servido pelo próprio server.js, usa a mesma origem.
         const isLocalhost = ['localhost', '127.0.0.1'].includes(location.hostname);
-        const CAMERAS_LIST = isLocalhost ? '/api/cameras-live' : (WORKER_BASE + '/');
+        const sameOrigin = isLocalhost || location.origin === PROXY_BASE;
+        const API_BASE = sameOrigin ? '' : PROXY_BASE;
+        const CAMERAS_LIST = API_BASE + '/api/cameras-live';
         // Base da sinalização de vídeo (mesmas rotas no server.js e no Worker).
-        const SIGNAL_BASE = isLocalhost ? '' : WORKER_BASE;
+        const SIGNAL_BASE = API_BASE;
 
         // --- Alternativa (lista estática), se algum dia quiser ---------------
         //   const CAMERAS_LIST = 'cameras.json';  // gerado por `npm run update-cameras`
@@ -1952,6 +1967,7 @@
             try { if (p.retryTimer) clearTimeout(p.retryTimer); } catch (e) { }
             try { if (p.videoEl) { p.videoEl.onloadedmetadata = null; p.videoEl.onloadeddata = null; p.videoEl.onresize = null; p.videoEl.onpause = null; p.videoEl.srcObject = null; } } catch (e) { }
             try { if (p.pc) { p.pc.ontrack = null; p.pc.onconnectionstatechange = null; p.pc.oniceconnectionstatechange = null; p.pc.close(); } } catch (e) { }
+            try { if (p.iframeEl) { p.iframeEl.onload = null; p.iframeEl.src = 'about:blank'; } } catch (e) { }
             if (p.sessionId) stopSession(p.sessionId);
             delete activePlayers[key];
         }
@@ -2243,9 +2259,14 @@
                 fixa: /\bFIXA\b/i.test(nome),
                 lat: parseFloat(c.lat),
                 lon: parseFloat(c.lon),
+                source: c.source || 'cor',
+                youtubeVideoId: c.youtubeVideoId || null,
+                ytOnline: c.ytOnline,
                 // página oficial (abre como aba top-level; não serve p/ iframe).
                 // A URL usa o apiId (CODE), NÃO o cameraId — é assim que o app faz.
-                pageUrl: 'https://appcor.cor-rio.work/camera/' + String(c.apiId || c.code || '').replace(/\D+/g, '') + '/?app=1'
+                pageUrl: c.source === 'youtube' && c.youtubeVideoId
+                    ? 'https://www.youtube.com/watch?v=' + encodeURIComponent(c.youtubeVideoId)
+                    : 'https://appcor.cor-rio.work/camera/' + String(c.apiId || c.code || '').replace(/\D+/g, '') + '/?app=1'
             };
         }
 
@@ -2307,6 +2328,31 @@
                     });
                 }
             };
+
+            if (cam.source === 'youtube' && cam.youtubeVideoId) {
+                const embedUrl = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(cam.youtubeVideoId)}?autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1`;
+                feed.classList.remove('is-playing');
+                feed.innerHTML = `
+                    <div class="loading-bar" id="loading-bar-${key}"></div>
+                    <iframe id="cam-iframe-${key}" class="cam-iframe" src="${embedUrl}" title="${esc(cam.titulo)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+                    <div class="feed-status">Conectando…</div>
+                    ${badge}
+                `;
+                const iframeEl = document.getElementById(`cam-iframe-${key}`);
+                clearCameraTimeouts(key);
+                cameraTimeouts[key] = {};
+                cameraTimeouts[key].timeout1 = setTimeout(() => startLoadingBar(key), 150);
+                stopPlayer(key);
+                const revealIframe = () => {
+                    if (!feed.isConnected || isStale()) return;
+                    feed.classList.add('is-playing');
+                    finishLoadingBar(key);
+                };
+                if (iframeEl) iframeEl.onload = revealIframe;
+                cameraTimeouts[key].timeout2 = setTimeout(revealIframe, 2500);
+                activePlayers[key] = { iframeEl };
+                return;
+            }
 
             feed.classList.remove('is-playing');
             feed.innerHTML = `
@@ -2831,9 +2877,20 @@
             bairroList.forEach((b, i) => { b.idx = i; b.key = norm(b.nome); });
             bairroIndex = bairroList;
 
+            // Câmeras 24h públicas no YouTube (fallback estático para GitHub Pages;
+            // no server.js, /api/cameras-live já envia os videoIds auto-resolvidos).
+            const FALLBACK_YT_CAMERAS = [
+                { apiId: 'YT0001', cameraId: 'YT0001', nome: 'PRAIA DE COPACABANA - POSTO 3 (ORLA)', lat: -22.9688, lon: -43.1782, source: 'youtube', youtubeVideoId: 'mWJXvFSirAc', ytOnline: true },
+                { apiId: 'YT0002', cameraId: 'YT0002', nome: 'PRAIA DE COPACABANA - POSTO 6 (ORLA)', lat: -22.9842, lon: -43.1892, source: 'youtube', youtubeVideoId: 'A9Ztonz1Lgs', ytOnline: true },
+                { apiId: 'YT0003', cameraId: 'YT0003', nome: 'PRAIA DE COPACABANA - POSTO 6 (PANORAMA)', lat: -22.9830, lon: -43.1899, source: 'youtube', youtubeVideoId: 'Bz9Hkrk1NcY', ytOnline: true },
+                { apiId: 'YT0004', cameraId: 'YT0004', nome: 'AEROPORTO SANTOS DUMONT (SDU)', lat: -22.9105, lon: -43.1631, source: 'youtube', youtubeVideoId: 'midlOgNUlmw', ytOnline: true },
+                { apiId: 'YT0005', cameraId: 'YT0005', nome: 'AEROPORTO INTERNACIONAL DO GALEÃO (GIG)', lat: -22.8099, lon: -43.2506, source: 'youtube', youtubeVideoId: 'Uo_D_8HeORI', ytOnline: true }
+            ];
+
             // O COR às vezes lista a mesma câmera duas vezes ("004227" e "4227"): fica a 1ª
             const seenIds = new Set();
-            const cameras = (Array.isArray(list) ? list : (list.cameras || [])).map(normalizeCamera)
+            const rawList = [...(Array.isArray(list) ? list : (list.cameras || [])), ...FALLBACK_YT_CAMERAS];
+            const cameras = rawList.map(normalizeCamera)
                 .filter(cam => !seenIds.has(cam.cameraId) && seenIds.add(cam.cameraId));
 
             // Deixa o passo aparecer na tela antes do trabalho pesado (milhares de marcadores)
@@ -2851,8 +2908,10 @@
                 if (isNaN(cam.lat) || isNaN(cam.lon)) return;
 
                 const type = cam.brt ? 'brt' : 'other';
-                const status = onlineSet.has(cam.cameraId) ? 'online'
-                    : (offlineSet.has(cam.cameraId) ? 'offline' : 'unknown');
+                const status = cam.source === 'youtube'
+                    ? (cam.ytOnline === false ? 'offline' : 'online')
+                    : (onlineSet.has(cam.cameraId) ? 'online'
+                        : (offlineSet.has(cam.cameraId) ? 'offline' : 'unknown'));
                 cam.status = status;
                 cam.bairro = nearestBairro(cam.lat, cam.lon, bairroList);
 
