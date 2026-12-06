@@ -1633,14 +1633,20 @@
         // (Worker em produção, server.js em dev), que injeta o Origin e devolve com
         // CORS. A mídia (WebRTC) conecta direto nos servidores do COR via ICE/TURN.
         //
-        //  >>> Troque WORKER_BASE pela URL do seu Worker depois de publicá-lo. <<<
-        const WORKER_BASE = 'https://rio-cameras-proxy.rafaelbravo.workers.dev';
+        //  Desde 06/12/2026 o COR bloqueia qualquer Cloudflare Worker, então em
+        //  produção usamos o server.js (Express) hospedado em PROXY_BASE, que tem
+        //  as mesmas rotas (/api/cameras-live, /session/start, /whep, /heartbeat,
+        //  /stop) e libera CORS. O Worker antigo ficava em
+        //  https://rio-cameras-proxy.rafaelbravo.workers.dev (lista em "/").
+        const PROXY_BASE = 'https://riocameras.robertolins.dev';
 
-        // Em dev (localhost) usa o proxy do server.js; em produção usa o Worker.
+        // Em dev (localhost) ou servido pelo próprio server.js, usa a mesma origem.
         const isLocalhost = ['localhost', '127.0.0.1'].includes(location.hostname);
-        const CAMERAS_LIST = isLocalhost ? '/api/cameras-live' : (WORKER_BASE + '/');
+        const sameOrigin = isLocalhost || location.origin === PROXY_BASE;
+        const API_BASE = sameOrigin ? '' : PROXY_BASE;
+        const CAMERAS_LIST = API_BASE + '/api/cameras-live';
         // Base da sinalização de vídeo (mesmas rotas no server.js e no Worker).
-        const SIGNAL_BASE = isLocalhost ? '' : WORKER_BASE;
+        const SIGNAL_BASE = API_BASE;
 
         // --- Alternativa (lista estática), se algum dia quiser ---------------
         //   const CAMERAS_LIST = 'cameras.json';  // gerado por `npm run update-cameras`
