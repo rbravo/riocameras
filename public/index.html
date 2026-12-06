@@ -3058,7 +3058,15 @@
         }
 
         boot();
-        requestUserLocation({ auto: true });
+        // Centraliza sozinho só se o visitante já liberou a localização antes:
+        // pedir a permissão ao abrir o site (sem clique) costuma ser negado, e aí
+        // o botão de localização para de funcionar até a pessoa mexer nas
+        // configurações do navegador. Para os demais, o pedido sai do botão.
+        if (navigator.permissions && navigator.permissions.query) {
+            navigator.permissions.query({ name: 'geolocation' })
+                .then((p) => { if (p.state === 'granted') requestUserLocation({ auto: true }); })
+                .catch(() => { });
+        }
     </script>
 </body>
 
