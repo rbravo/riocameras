@@ -894,6 +894,90 @@
             color: var(--text);
         }
 
+        .btn-icon {
+            flex: none;
+            width: 38px;
+            height: 38px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 9px;
+            border: 1px solid var(--line-2);
+            background: transparent;
+            color: #e6e9ec;
+            cursor: pointer;
+        }
+
+        .btn-icon:hover {
+            background: #1f2327;
+            color: var(--text);
+        }
+
+        .btn-icon.is-copied,
+        .m-share.is-copied,
+        .pin-share.is-copied {
+            border-color: rgba(79, 209, 139, 0.55);
+            background: rgba(79, 209, 139, 0.14);
+            color: #4fd18b;
+        }
+
+        .m-share {
+            flex: none;
+            display: grid;
+            place-items: center;
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            border: 0;
+            background: var(--line);
+            color: #e0e3e6;
+            cursor: pointer;
+        }
+
+        .m-share .ic {
+            width: 18px;
+            height: 18px;
+        }
+
+        .pin-share {
+            flex: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 28px;
+            border-radius: 7px;
+            border: 0;
+            background: var(--line);
+            color: #c9cdd2;
+            cursor: pointer;
+        }
+
+        .pin-share:hover {
+            background: var(--line-2);
+            color: var(--text);
+        }
+
+        .share-toast {
+            position: absolute;
+            left: 50%;
+            bottom: 20px;
+            transform: translateX(-50%);
+            z-index: 950;
+            padding: 8px 14px;
+            border-radius: 999px;
+            background: rgba(27, 30, 34, 0.94);
+            border: 1px solid #3a3f46;
+            color: #eef0f2;
+            font-size: 12px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+            pointer-events: none;
+            white-space: nowrap;
+            max-width: calc(100% - 32px);
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
         /* Painel de câmeras fixadas (desktop) */
         .pin-panel {
             flex: none;
@@ -1420,7 +1504,8 @@
         const ICON = {
             check: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
             external: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>',
-            expand: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/></svg>'
+            expand: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/></svg>',
+            link: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
         };
 
         // Cores dos marcadores e legendas
@@ -1820,6 +1905,64 @@
         // "000001"). Padronizamos em 6 dígitos, o formato do status.json e das
         // fixadas salvas. O session/start e a página oficial aceitam os dois.
         const padId = (id) => /^\d+$/.test(id) ? String(id).padStart(6, '0') : (id || '');
+        const INITIAL_CAM_PARAM = new URLSearchParams(location.search).get('cam');
+        const INITIAL_CAM_ID = INITIAL_CAM_PARAM ? padId(INITIAL_CAM_PARAM.trim()) : null;
+        let shareToastTimer = null;
+
+        function showShareToast(msg) {
+            let el = mapWrap.querySelector('.share-toast');
+            if (!el) {
+                el = document.createElement('div');
+                el.className = 'share-toast';
+                mapWrap.appendChild(el);
+            }
+            el.textContent = msg;
+            if (shareToastTimer) clearTimeout(shareToastTimer);
+            shareToastTimer = setTimeout(() => { if (el && el.parentNode) el.remove(); }, 3000);
+        }
+
+        function buildCameraShareUrl(cam) {
+            const u = new URL(location.href);
+            u.search = '';
+            u.hash = '';
+            u.searchParams.set('cam', cam.cameraId);
+            return u.toString();
+        }
+
+        async function copyCameraLink(cam, btnEl) {
+            const url = buildCameraShareUrl(cam);
+            let copied = false;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(url);
+                    copied = true;
+                }
+            } catch (e) { }
+            if (!copied) {
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = url;
+                    ta.setAttribute('readonly', '');
+                    ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    copied = document.execCommand('copy');
+                    ta.remove();
+                } catch (e) { }
+            }
+            if (copied && btnEl) {
+                const orig = btnEl._origIcon || btnEl.innerHTML;
+                btnEl._origIcon = orig;
+                btnEl.classList.add('is-copied');
+                btnEl.innerHTML = ICON.check;
+                clearTimeout(btnEl._copyTimer);
+                btnEl._copyTimer = setTimeout(() => {
+                    btnEl.classList.remove('is-copied');
+                    btnEl.innerHTML = orig;
+                }, 2000);
+            }
+            showShareToast(copied ? 'Link da câmera copiado!' : 'Link: ' + url);
+        }
 
         // Normaliza um item da API nova para o formato usado aqui.
         function normalizeCamera(c) {
@@ -1969,6 +2112,13 @@
 
         function closeSelection() {
             deselect();
+            if (location.search.includes('cam=')) {
+                try {
+                    const u = new URL(location.href);
+                    u.searchParams.delete('cam');
+                    history.replaceState(null, '', u.pathname + u.search + u.hash);
+                } catch (e) { }
+            }
             if (!popupEl.hidden) {
                 popupEl.hidden = true;
                 popupEl.innerHTML = '';
@@ -1996,9 +2146,12 @@
                 <div class="cp-actions">
                     <button type="button" class="btn-primary" data-action="pin"></button>
                     <a class="btn-secondary" href="${cam.pageUrl}" target="_blank" rel="noopener">Abrir em nova aba ${ICON.external}</a>
+                    <button type="button" class="btn-icon" data-action="share" title="Copiar link desta câmera" aria-label="Copiar link desta câmera">${ICON.link}</button>
                 </div>
             `;
             popupEl.querySelector('[data-action="close"]').addEventListener('click', closeSelection);
+            const shareBtn = popupEl.querySelector('[data-action="share"]');
+            if (shareBtn) shareBtn.addEventListener('click', () => copyCameraLink(cam, shareBtn));
             popupEl.querySelector('[data-action="pin"]').addEventListener('click', () => {
                 if (pinned.has(cam.cameraId)) {
                     unpinCamera(cam.cameraId);
@@ -2055,6 +2208,7 @@
                         <div class="m-title">${esc(cam.titulo)}</div>
                     </div>
                     <div class="m-actions">
+                        <button type="button" class="m-share" data-action="share" title="Copiar link desta câmera" aria-label="Copiar link desta câmera">${ICON.link}</button>
                         <a class="m-open" href="${cam.pageUrl}" target="_blank" rel="noopener" title="Abrir em tela cheia" aria-label="Abrir em tela cheia">${ICON.expand}</a>
                         <button type="button" class="m-close" data-action="close" aria-label="Fechar">×</button>
                     </div>
@@ -2062,6 +2216,8 @@
                 <div id="camera-content-${cam.cameraId}" class="feed m-feed"></div>
             `;
             mPanel.querySelector('[data-action="close"]').addEventListener('click', closeSelection);
+            const mShareBtn = mPanel.querySelector('[data-action="share"]');
+            if (mShareBtn) mShareBtn.addEventListener('click', () => copyCameraLink(cam, mShareBtn));
             mPanel.hidden = false;
             mHint.hidden = true;
             document.body.classList.add('has-selection');
@@ -2110,6 +2266,7 @@
                             <span class="pin-name-t">${esc(cam.titulo)}</span>
                             <span class="pin-meta">${esc([`#${cam.cameraId}`, cam.bairro].filter(Boolean).join(' · '))}</span>
                         </button>
+                        <button type="button" class="pin-share" title="Copiar link desta câmera" aria-label="Copiar link desta câmera">${ICON.link}</button>
                         <button type="button" class="pin-x" title="Desafixar" aria-label="Desafixar">×</button>
                     </div>
                 `;
@@ -2117,6 +2274,8 @@
                     const entry = camById.get(cam.cameraId);
                     if (entry) selectCamera(entry, { fly: true });
                 });
+                const pinShareBtn = card.querySelector('.pin-share');
+                if (pinShareBtn) pinShareBtn.addEventListener('click', () => copyCameraLink(cam, pinShareBtn));
                 card.querySelector('.pin-x').addEventListener('click', () => unpinCamera(cam.cameraId));
                 pinList.appendChild(card);
                 pinned.set(cam.cameraId, cam);
@@ -2519,6 +2678,19 @@
                     const entry = camById.get(String(id));
                     if (entry) pinCamera(entry.cam, { restoring: true });
                 });
+            }
+
+            // ---- Abre automaticamente a câmera recebida via ?cam=ID ------------
+            if (INITIAL_CAM_ID) {
+                const sharedEntry = camById.get(INITIAL_CAM_ID) || camById.get(INITIAL_CAM_ID.toUpperCase());
+                if (sharedEntry) {
+                    if (!isVisible(sharedEntry.type, sharedEntry.status)) {
+                        filters.type[sharedEntry.type] = true;
+                        filters.status[sharedEntry.status] = true;
+                        applyFilters();
+                    }
+                    selectCamera(sharedEntry, { fly: true });
+                }
             }
         }
 
