@@ -1926,6 +1926,7 @@
         // key -> { pc, sessionId, heartbeat, watchdog }. A key é o cameraId no
         // popup / painel do mobile e "pin-{cameraId}" nas fixadas.
         const activePlayers = {};
+        let updateCameraLiveStatus = () => { };
 
         // Encerra a sessão no COR via proxy (sem esperar resposta).
         function stopSession(sessionId) {
@@ -2196,13 +2197,15 @@
                 // O COR recusa a sessão ("codecs not supported by client") quando o
                 // navegador não decodifica H.265; aí tentar de novo não adianta.
                 const noCodec = /codec/i.test(message);
+                if (!noCodec) updateCameraLiveStatus(cam.cameraId, 'offline');
+                const errBadge = noCodec ? feedBadge(cam) : '<div class="feed-badge off">FORA DO AR</div>';
                 const title = noCodec ? 'Este navegador não consegue reproduzir esta câmera' : message;
                 const hint = noCodec
                     ? 'Ela transmite em H.265 (HEVC). Tente atualizar o navegador ou usar outro.'
                     : 'Esta câmera pode estar temporariamente fora do ar.';
                 feed.classList.remove('is-playing');
                 feed.innerHTML = `
-                    ${badge}
+                    ${errBadge}
                     <div class="feed-error">
                         <div class="feed-error-msg">⚠ ${esc(title)}</div>
                         <div class="feed-error-hint">${hint}</div>
@@ -2236,6 +2239,14 @@
             videoEl.onplaying = () => {
                 feed.classList.add('is-playing');
                 finishLoadingBar(key);
+                updateCameraLiveStatus(cam.cameraId, 'online');
+                let b = feed.querySelector('.feed-badge');
+                if (!b) {
+                    b = document.createElement('div');
+                    feed.appendChild(b);
+                }
+                b.className = 'feed-badge';
+                b.innerHTML = '<span class="live-dot"></span>AO VIVO';
             };
 
             // barrinha de progresso estilo YouTube
@@ -2832,6 +2843,9 @@
                 // A câmera aberta foi escondida pelo filtro: fecha
                 if (selected && !isVisible(selected.type, selected.status)) closeSelection();
 
+                updateFilterCounts();
+            };
+            const updateFilterCounts = () => {
                 // Contagem de cada chip considerando o que está ligado no outro filtro
                 chipDefs.forEach((c, i) => {
                     chipEls[i].setAttribute('aria-pressed', String(filters[c.group][c.value]));
@@ -2839,6 +2853,28 @@
                         ? countWhere((t, s) => t === c.value && filters.status[s])
                         : countWhere((t, s) => s === c.value && filters.type[t]));
                 });
+                if (hasStatus) {
+                    document.getElementById('pill-live').textContent = `${fmt(countWhere((t, s) => s === 'online'))} ao vivo`;
+                    document.getElementById('pill-off').textContent = `${fmt(countWhere((t, s) => s === 'offline'))} fora do ar`;
+                }
+            };
+            updateCameraLiveStatus = (cameraId, newStatus) => {
+                const entry = camById.get(cameraId);
+                if (!entry || entry.status === newStatus) return;
+                const oldKey = entry.type + ':' + entry.status;
+                const newKey = entry.type + ':' + newStatus;
+                const idx = markerGroups[oldKey].indexOf(entry.marker);
+                if (idx !== -1) {
+                    markerGroups[oldKey].splice(idx, 1);
+                    groupSize[oldKey]--;
+                    markerGroups[newKey].push(entry.marker);
+                    groupSize[newKey]++;
+                }
+                entry.status = newStatus;
+                entry.cam.status = newStatus;
+                entry.marker.setStyle(markerStyle(entry, selected === entry));
+                try { if (clusters.hasLayer(entry.marker)) clusters.refreshClusters(entry.marker); } catch (e) { }
+                updateFilterCounts();
             };
             chipsEl.addEventListener('click', (e) => {
                 const btn = e.target.closest('[data-chip]');
