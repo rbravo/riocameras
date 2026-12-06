@@ -2186,13 +2186,19 @@
             let cams = [];
             if (tokens.length) {
                 const exactId = /^\d+$/.test(q) ? q.padStart(6, '0') : null;
+                const statusOrder = { online: 0, unknown: 1, offline: 2 };
                 for (const entry of camById.values()) {
                     if (!matches(entry.key)) continue;
-                    // ID exato primeiro, depois nomes que começam com a busca
-                    const rank = entry.cam.cameraId === exactId ? 0 : (entry.nameKey.startsWith(q) ? 1 : 2);
-                    cams.push({ entry, rank });
+                    // ID exato sempre primeiro; depois prioriza ao vivo > não verificada > fora do ar
+                    const isExact = entry.cam.cameraId === exactId ? 0 : 1;
+                    const stRank = statusOrder[entry.status] ?? 1;
+                    const nameRank = entry.nameKey.startsWith(q) ? 0 : (entry.nameKey.includes(q) ? 1 : 2);
+                    cams.push({ entry, isExact, stRank, nameRank });
                 }
-                cams = cams.sort((a, b) => a.rank - b.rank).slice(0, 6).map(x => x.entry);
+                cams = cams
+                    .sort((a, b) => a.isExact - b.isExact || a.stRank - b.stRank || a.nameRank - b.nameRank)
+                    .slice(0, 6)
+                    .map(x => x.entry);
             }
 
             let html = '';
@@ -2410,7 +2416,7 @@
                 cam.status = status;
                 cam.bairro = nearestBairro(cam.lat, cam.lon, bairroList);
 
-                const entry = { cam, type, status, key: norm(`${cam.cameraId} ${cam.nome}`), nameKey: norm(cam.titulo) };
+                const entry = { cam, type, status, key: norm(`${cam.cameraId} ${cam.nome} ${cam.bairro}`), nameKey: norm(cam.titulo) };
                 // bubblingMouseEvents: false -> o clique no marcador não chega no mapa (que fecharia o popup)
                 entry.marker = L.circleMarker([cam.lat, cam.lon], { ...markerStyle(entry, false), bubblingMouseEvents: false });
                 entry.marker.entry = entry; // usado no ícone do cluster
