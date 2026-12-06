@@ -1666,14 +1666,20 @@
             } catch (e) { }
         }
 
+        // Cache de sessão para ICE servers (TURN) descobertos via header Link do WHEP.
+        let cachedIceServers = null;
+
         function stopPlayer(key) {
             const p = activePlayers[key];
             if (!p) return;
-            // Paramos o heartbeat, zeramos os handlers (p/ fechar sem disparar
+            // Paramos heartbeat/timers, zeramos handlers (p/ fechar sem disparar
             // "conexão perdida") e encerramos a sessão no COR via proxy.
             try { if (p.heartbeat) clearInterval(p.heartbeat); } catch (e) { }
             try { if (p.watchdog) clearTimeout(p.watchdog); } catch (e) { }
-            try { if (p.pc) { p.pc.ontrack = null; p.pc.onconnectionstatechange = null; p.pc.close(); } } catch (e) { }
+            try { if (p.disconnectTimer) clearTimeout(p.disconnectTimer); } catch (e) { }
+            try { if (p.retryTimer) clearTimeout(p.retryTimer); } catch (e) { }
+            try { if (p.videoEl) { p.videoEl.onloadedmetadata = null; p.videoEl.onloadeddata = null; p.videoEl.onresize = null; p.videoEl.onpause = null; p.videoEl.srcObject = null; } } catch (e) { }
+            try { if (p.pc) { p.pc.ontrack = null; p.pc.onconnectionstatechange = null; p.pc.oniceconnectionstatechange = null; p.pc.close(); } } catch (e) { }
             if (p.sessionId) stopSession(p.sessionId);
             delete activePlayers[key];
         }
@@ -1711,7 +1717,10 @@
         // precisa deles já na criação, fazemos como o player oficial: a 1ª
         // tentativa (STUN) só descobre os ICE servers e, se vierem, reconecta
         // usando-os (uma vez; iceServers != null impede loop).
-        async function startCameraStream(key, cam, videoEl, onError, iceServers) {
+        async function startCameraStream(key, cam, videoEl, onError, iceServers, attempt = 0, onReady = null) {
+            const MAX_RETRIES = 1;
+            const DISCONNECT_GRACE_MS = 8000;
+            const FIRST_FRAME_TIMEOUT_MS = attempt === 0 ? 10000 : 15000;
             const fail = (msg) => { stopPlayer(key); if (onError) onError(msg); };
             let pc, sessionId;
             // O player pode ser fechado no meio da negociação (popup/painel fechado,
@@ -1723,10 +1732,47 @@
                 if (p && p.pc === pc) {
                     stopPlayer(key);
                 } else {
-                    if (pc) { try { pc.ontrack = null; pc.onconnectionstatechange = null; pc.close(); } catch (e) { } }
+                    if (pc) { try { pc.ontrack = null; pc.onconnectionstatechange = null; pc.oniceconnectionstatechange = null; pc.close(); } catch (e) { } }
                     if (sessionId) stopSession(sessionId);
                 }
                 return true;
+            };
+            const retryOrFail = (msg, retryable = true) => {
+                if (abandoned()) return;
+                if (retryable && attempt < MAX_RETRIES && !/codec/i.test(msg || '')) {
+                    stopPlayer(key);
+                    const stEl = videoEl.parentElement && videoEl.parentElement.querySelector('.feed-status');
+                    if (stEl) stEl.textContent = 'Reconectando…';
+                    const retryTimer = setTimeout(() => {
+                        if (!videoEl.isConnected) { delete activePlayers[key]; return; }
+                        startCameraStream(key, cam, videoEl, onError, iceServers || cachedIceServers, attempt + 1, onReady);
+                    }, 1200);
+                    activePlayers[key] = { retryTimer, videoEl };
+                    return;
+                }
+                fail(msg);
+            };
+            // Garante propriedades JS de autoplay (atributos via innerHTML nem sempre
+            // disparam playback automático após múltiplos awaits no Chrome/Safari).
+            videoEl.muted = true;
+            videoEl.autoplay = true;
+            videoEl.playsInline = true;
+            const ensurePlayback = () => {
+                if (abandoned() || !videoEl.srcObject) return;
+                try {
+                    const pr = videoEl.play();
+                    if (pr && typeof pr.catch === 'function') pr.catch(() => { });
+                } catch (e) { }
+            };
+            let gotFrames = false;
+            let watchdog = null;
+            const markFrameReady = () => {
+                if (abandoned() || gotFrames) return;
+                if (videoEl.videoWidth > 0 || !videoEl.paused) {
+                    gotFrames = true;
+                    if (watchdog) { clearTimeout(watchdog); watchdog = null; }
+                    if (typeof onReady === 'function') onReady();
+                }
             };
             try {
                 const sResp = await fetch(SIGNAL_BASE + '/session/start/' + encodeURIComponent(cam.code), {
@@ -1735,17 +1781,57 @@
                 const sData = await sResp.json().catch(() => ({}));
                 sessionId = sData.sessionId;
                 if (abandoned()) return;
-                if (!sResp.ok) return fail(sData.error || 'Falha ao registrar sessão');
-                if (!sessionId) return fail('Sessão de vídeo inválida');
+                if (!sResp.ok) return retryOrFail(sData.error || 'Falha ao registrar sessão', [429, 502, 503, 504].includes(sResp.status));
+                if (!sessionId) return retryOrFail('Sessão de vídeo inválida', true);
 
                 const defaults = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
-                pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle', iceServers: (iceServers && iceServers.length) ? iceServers : defaults });
+                const effectiveIce = (iceServers && iceServers.length) ? iceServers : ((cachedIceServers && cachedIceServers.length) ? cachedIceServers : defaults);
+                pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle', iceServers: effectiveIce });
                 pc.addTransceiver('video', { direction: 'recvonly' });
                 pc.addTransceiver('audio', { direction: 'recvonly' });
-                pc.ontrack = (evt) => { if (evt.streams && evt.streams[0]) videoEl.srcObject = evt.streams[0]; };
+                // Assim como o player oficial do COR: monta MediaStream dedicado só com
+                // a trilha de vídeo e dispara video.play() explicitamente.
+                pc.ontrack = (evt) => {
+                    if (abandoned()) return;
+                    if (evt.track && evt.track.kind === 'video') {
+                        videoEl.srcObject = new MediaStream([evt.track]);
+                        ensurePlayback();
+                    }
+                };
+                videoEl.onloadedmetadata = ensurePlayback;
+                videoEl.onloadeddata = () => { ensurePlayback(); markFrameReady(); };
+                videoEl.onresize = markFrameReady;
+                videoEl.onpause = () => {
+                    const cur = activePlayers[key];
+                    if (cur && cur.pc === pc && videoEl.srcObject) ensurePlayback();
+                };
+
+                const clearDisconnectTimer = () => {
+                    const cur = activePlayers[key];
+                    if (cur && cur.disconnectTimer) { clearTimeout(cur.disconnectTimer); cur.disconnectTimer = null; }
+                };
+                const armDisconnectRecovery = () => {
+                    const cur = activePlayers[key];
+                    if (!cur || cur.pc !== pc || cur.disconnectTimer) return;
+                    cur.disconnectTimer = setTimeout(() => {
+                        const now = activePlayers[key];
+                        if (!now || now.pc !== pc || abandoned()) return;
+                        if (pc.connectionState === 'disconnected' || pc.iceConnectionState === 'disconnected') {
+                            retryOrFail('Conexão perdida com a câmera', !gotFrames);
+                        }
+                    }, DISCONNECT_GRACE_MS);
+                };
+                pc.oniceconnectionstatechange = () => {
+                    const st = pc.iceConnectionState;
+                    if (st === 'failed') retryOrFail('Conexão perdida com a câmera', !gotFrames);
+                    else if (st === 'disconnected') armDisconnectRecovery();
+                    else if (st === 'connected' || st === 'completed') clearDisconnectTimer();
+                };
                 pc.onconnectionstatechange = () => {
                     const st = pc.connectionState;
-                    if (st === 'failed' || st === 'disconnected' || st === 'closed') fail('Conexão perdida com a câmera');
+                    if (st === 'failed' || st === 'closed') retryOrFail('Conexão perdida com a câmera', !gotFrames);
+                    else if (st === 'disconnected') armDisconnectRecovery();
+                    else if (st === 'connected') clearDisconnectTimer();
                 };
 
                 const heartbeat = setInterval(() => {
@@ -1755,7 +1841,7 @@
                     }).catch(() => { });
                 }, 20000);
 
-                activePlayers[key] = { pc, sessionId, heartbeat };
+                activePlayers[key] = { pc, sessionId, heartbeat, videoEl };
 
                 const offer = await pc.createOffer();
                 await pc.setLocalDescription(offer);
@@ -1771,40 +1857,37 @@
                 if (!wResp.ok) {
                     let msg = 'Câmera sem sinal ou offline';
                     try { const j = JSON.parse(answerSdp); if (j.error) msg = j.error; } catch (e) { }
-                    return fail(msg);
+                    return retryOrFail(msg, !/codec/i.test(msg));
                 }
 
-                // Descoberta dos ICE servers (TURN) e reconexão (1x) com eles.
-                if (!iceServers || !iceServers.length) {
+                // Descoberta dos ICE servers (TURN) com cache de sessão.
+                if ((!iceServers || !iceServers.length) && (!cachedIceServers || !cachedIceServers.length)) {
                     const discovered = parseWhepIceServers(wResp.headers.get('Link'));
                     if (discovered.length) {
+                        cachedIceServers = discovered;
                         stopPlayer(key); // handlers já zerados; não dispara erro
-                        return startCameraStream(key, cam, videoEl, onError, discovered);
+                        return startCameraStream(key, cam, videoEl, onError, discovered, attempt, onReady);
                     }
                 }
 
                 await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
                 if (abandoned()) return;
 
-                // Watchdog: a negociação pode dar OK mas a câmera estar offline
-                // (conecta e nunca manda vídeo). Se não chegar frame em ~20s,
-                // avisa que está sem sinal em vez de ficar em "Conectando…".
-                let gotFrames = false;
-                const watchdog = setTimeout(() => {
+                // Watchdog: na 1ª tentativa (stream on-demand acordando no COR),
+                // reconecta automaticamente após 10s se ainda não chegou frame.
+                watchdog = setTimeout(() => {
                     if (abandoned()) return;
                     if (!gotFrames && !(videoEl.videoWidth > 0)) {
-                        fail('Câmera offline ou sem sinal no momento');
+                        retryOrFail('Câmera offline ou sem sinal no momento', true);
                     }
-                }, 20000);
+                }, FIRST_FRAME_TIMEOUT_MS);
                 if (activePlayers[key]) activePlayers[key].watchdog = watchdog;
-                videoEl.addEventListener('playing', () => {
-                    gotFrames = true;
-                    clearTimeout(watchdog);
-                }, { once: true });
+                videoEl.addEventListener('playing', markFrameReady, { once: true });
+                if (videoEl.videoWidth > 0) markFrameReady();
             } catch (e) {
                 if (abandoned()) return; // ex.: pc fechado no meio; não é falha do servidor
                 console.error('Erro WHEP:', e);
-                if (pc) { try { pc.ontrack = null; pc.onconnectionstatechange = null; pc.close(); } catch (_) { } }
+                if (pc) { try { pc.ontrack = null; pc.onconnectionstatechange = null; pc.oniceconnectionstatechange = null; pc.close(); } catch (_) { } }
                 showServerDownBanner(); // erro de rede ao falar com o proxy/servidor de vídeo
                 fail('Servidor de vídeo inacessível');
             }
@@ -1904,10 +1987,11 @@
 
             const videoEl = document.getElementById(`cam-video-${key}`);
             if (!videoEl) return;
-            videoEl.onplaying = () => {
+            const revealVideo = () => {
                 feed.classList.add('is-playing');
                 finishLoadingBar(key);
             };
+            videoEl.onplaying = revealVideo;
 
             // barrinha de progresso estilo YouTube
             clearCameraTimeouts(key);
@@ -1918,7 +2002,7 @@
             startCameraStream(key, cam, videoEl, (msg) => {
                 clearCameraTimeouts(key);
                 showError(msg);
-            });
+            }, null, 0, revealVideo);
         }
 
         // ============================================================
