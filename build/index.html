@@ -906,6 +906,108 @@
             display: none;
         }
 
+        .feed-fs-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 4;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            border-radius: 7px;
+            background: rgba(0, 0, 0, 0.62);
+            color: #eef0f2;
+            cursor: pointer;
+            transition: background 0.15s ease, transform 0.15s ease;
+        }
+
+        .feed-fs-btn:hover {
+            background: rgba(0, 0, 0, 0.85);
+            color: #ffffff;
+        }
+
+        .feed.is-playing .feed-fs-btn {
+            display: inline-flex;
+        }
+
+        .pin-card .feed-fs-btn {
+            top: 8px;
+            right: 8px;
+            width: 28px;
+            height: 28px;
+            border-radius: 6px;
+        }
+
+        .feed-fs-title {
+            position: absolute;
+            left: 16px;
+            bottom: 16px;
+            z-index: 4;
+            display: none;
+            padding: 6px 12px;
+            border-radius: 8px;
+            background: rgba(0, 0, 0, 0.68);
+            color: #eef0f2;
+            font-size: 13px;
+            font-weight: 500;
+            max-width: calc(100% - 32px);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            pointer-events: none;
+        }
+
+        .feed:fullscreen,
+        .feed:-webkit-full-screen {
+            width: 100vw;
+            height: 100vh;
+            margin: 0;
+            border-radius: 0;
+            aspect-ratio: auto;
+            background: #000;
+        }
+
+        .feed.is-pseudo-fs {
+            position: fixed !important;
+            inset: 0 !important;
+            z-index: 9999 !important;
+            width: 100vw !important;
+            height: 100dvh !important;
+            margin: 0 !important;
+            border-radius: 0 !important;
+            aspect-ratio: auto !important;
+            background: #000 !important;
+        }
+
+        .feed:fullscreen .feed-fs-title,
+        .feed:-webkit-full-screen .feed-fs-title,
+        .feed.is-pseudo-fs .feed-fs-title {
+            display: block;
+        }
+
+        .feed:fullscreen .feed-fs-btn,
+        .feed:-webkit-full-screen .feed-fs-btn,
+        .feed.is-pseudo-fs .feed-fs-btn {
+            top: 16px;
+            right: 16px;
+            width: 38px;
+            height: 38px;
+            display: inline-flex;
+        }
+
+        .feed:fullscreen .feed-badge,
+        .feed:-webkit-full-screen .feed-badge,
+        .feed.is-pseudo-fs .feed-badge {
+            top: 16px;
+            left: 16px;
+            font-size: 12px;
+            padding: 5px 10px;
+        }
+
         .feed .loading-bar {
             position: absolute;
             top: 0;
@@ -1750,7 +1852,8 @@
             check: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
             external: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>',
             expand: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/></svg>',
-            link: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
+            link: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+            compress: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="m14 10 7-7"/><path d="m3 21 7-7"/></svg>'
         };
 
         // Cores dos marcadores e legendas
@@ -2158,6 +2261,7 @@
             try { if (p.pc) { p.pc.ontrack = null; p.pc.onconnectionstatechange = null; p.pc.oniceconnectionstatechange = null; p.pc.close(); } } catch (e) { }
             try { if (p.iframeEl) { p.iframeEl.onload = null; p.iframeEl.src = 'about:blank'; } } catch (e) { }
             if (p.sessionId) stopSession(p.sessionId);
+            if (pseudoFsFeed && pseudoFsFeed.id === `camera-content-${key}`) exitFeedFullscreen();
             delete activePlayers[key];
         }
 
@@ -2396,6 +2500,94 @@
             shareToastTimer = setTimeout(() => { if (el && el.parentNode) el.remove(); }, 3000);
         }
 
+        // ---- Fullscreen direto no container .feed (sem recriar o stream) ----
+        let pseudoFsFeed = null;
+
+        function getFullscreenElement() {
+            return document.fullscreenElement || document.webkitFullscreenElement || pseudoFsFeed;
+        }
+
+        function syncFullscreenButtons() {
+            const fsEl = getFullscreenElement();
+            document.querySelectorAll('.feed-fs-btn').forEach((btn) => {
+                const feed = btn.closest('.feed');
+                const active = !!(feed && fsEl === feed);
+                btn.innerHTML = active ? ICON.compress : ICON.expand;
+                const label = active ? 'Sair da tela cheia' : 'Tela cheia';
+                btn.title = label;
+                btn.setAttribute('aria-label', label);
+                btn.setAttribute('aria-pressed', String(active));
+            });
+        }
+
+        function exitFeedFullscreen() {
+            if (pseudoFsFeed) {
+                pseudoFsFeed.classList.remove('is-pseudo-fs');
+                pseudoFsFeed = null;
+                syncFullscreenButtons();
+                return;
+            }
+            if (document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen().catch(() => { });
+            } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
+                try { document.webkitExitFullscreen(); } catch (e) { }
+            }
+        }
+
+        function toggleFeedFullscreen(feed) {
+            if (!feed || !feed.isConnected) return;
+            if (getFullscreenElement() === feed) {
+                exitFeedFullscreen();
+                return;
+            }
+            if (pseudoFsFeed) exitFeedFullscreen();
+            const req = feed.requestFullscreen || feed.webkitRequestFullscreen;
+            if (typeof req === 'function') {
+                try {
+                    const p = req.call(feed);
+                    if (p && typeof p.catch === 'function') {
+                        p.catch(() => {
+                            const v = feed.querySelector('video');
+                            if (v && typeof v.webkitEnterFullscreen === 'function') { try { v.webkitEnterFullscreen(); return; } catch (e) { } }
+                            pseudoFsFeed = feed;
+                            feed.classList.add('is-pseudo-fs');
+                            syncFullscreenButtons();
+                        });
+                    }
+                    return;
+                } catch (e) { }
+            }
+            const v = feed.querySelector('video');
+            if (v && typeof v.webkitEnterFullscreen === 'function') {
+                try { v.webkitEnterFullscreen(); return; } catch (e) { }
+            }
+            pseudoFsFeed = feed;
+            feed.classList.add('is-pseudo-fs');
+            syncFullscreenButtons();
+        }
+
+        function attachFeedFullscreen(feed) {
+            const btn = feed.querySelector('.feed-fs-btn');
+            if (btn) {
+                btn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    toggleFeedFullscreen(feed);
+                });
+            }
+            const v = feed.querySelector('video');
+            if (v) {
+                v.addEventListener('dblclick', (e) => {
+                    e.preventDefault();
+                    toggleFeedFullscreen(feed);
+                });
+            }
+            syncFullscreenButtons();
+        }
+
+        document.addEventListener('fullscreenchange', syncFullscreenButtons);
+        document.addEventListener('webkitfullscreenchange', syncFullscreenButtons);
+
         function buildCameraShareUrl(cam) {
             const u = new URL(location.href);
             u.search = '';
@@ -2532,7 +2724,10 @@
                     <iframe id="cam-iframe-${key}" class="cam-iframe" src="${embedUrl}" title="${esc(cam.titulo)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
                     <div class="feed-status">Conectando…</div>
                     ${badge}
+                    <button type="button" class="feed-fs-btn" title="Tela cheia" aria-label="Tela cheia" aria-pressed="false">${ICON.expand}</button>
+                    <div class="feed-fs-title">${esc(cam.titulo)}</div>
                 `;
+                attachFeedFullscreen(feed);
                 const iframeEl = document.getElementById(`cam-iframe-${key}`);
                 clearCameraTimeouts(key);
                 cameraTimeouts[key] = {};
@@ -2555,8 +2750,11 @@
                 <video id="cam-video-${key}" autoplay muted playsinline></video>
                 <div class="feed-status">Conectando…</div>
                 ${badge}
+                <button type="button" class="feed-fs-btn" title="Tela cheia" aria-label="Tela cheia" aria-pressed="false">${ICON.expand}</button>
+                <div class="feed-fs-title">${esc(cam.titulo)}</div>
                 <div class="feed-note">pode levar até 30s para carregar</div>
             `;
+            attachFeedFullscreen(feed);
 
             const videoEl = document.getElementById(`cam-video-${key}`);
             if (!videoEl) return;
@@ -3036,6 +3234,10 @@
                 e.preventDefault();
                 searchInput.focus();
             } else if (e.key === 'Escape') {
+                if (getFullscreenElement()) {
+                    exitFeedFullscreen();
+                    return;
+                }
                 closeSearch();
                 if (el === searchInput) searchInput.blur();
                 closeSelection();
