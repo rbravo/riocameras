@@ -73,6 +73,104 @@ async function proxySignal(target, contentType, body, res, extraHeaders = {}) {
 // Corpo cru para as rotas de sinalização (SDP é text/plain-ish; JSON idem).
 const rawBody = express.text({ type: () => true, limit: '2mb' });
 
+// ---- Status colaborativo em memória + disco (TTL 24h, zero peso no load) ----
+const LIVE_STATUS_FILE = process.env.LIVE_STATUS_FILE || path.join(__dirname, 'data', 'live-status.json');
+const LIVE_STATUS_TTL_MS = 24 * 60 * 60 * 1000;
+const liveStatus = new Map(); // cameraId (6 dígitos) -> { status: "online"|"offline", at: ms }
+const reportRate = new Map(); // ip -> { count, resetAt }
+let saveStatusTimer = null;
+
+function loadLiveStatus() {
+    try {
+        if (!fs.existsSync(LIVE_STATUS_FILE)) return;
+        const raw = JSON.parse(fs.readFileSync(LIVE_STATUS_FILE, 'utf8'));
+        const now = Date.now();
+        for (const [id, entry] of Object.entries(raw || {})) {
+            if (/^\d{6}$/.test(id) && (entry.status === 'online' || entry.status === 'offline') && typeof entry.at === 'number' && now - entry.at < LIVE_STATUS_TTL_MS) {
+                liveStatus.set(id, { status: entry.status, at: entry.at });
+            }
+        }
+    } catch (e) { console.warn('Falha ao carregar live-status.json:', e.message); }
+}
+
+function scheduleSaveLiveStatus() {
+    if (saveStatusTimer) return;
+    saveStatusTimer = setTimeout(() => {
+        saveStatusTimer = null;
+        try {
+            const now = Date.now();
+            const obj = {};
+            for (const [id, entry] of liveStatus.entries()) {
+                if (now - entry.at < LIVE_STATUS_TTL_MS) obj[id] = entry;
+                else liveStatus.delete(id);
+            }
+            fs.mkdirSync(path.dirname(LIVE_STATUS_FILE), { recursive: true });
+            const tmp = LIVE_STATUS_FILE + '.tmp';
+            fs.writeFileSync(tmp, JSON.stringify(obj));
+            fs.renameSync(tmp, LIVE_STATUS_FILE);
+        } catch (e) { console.warn('Falha ao salvar live-status.json:', e.message); }
+    }, 1500);
+}
+
+loadLiveStatus();
+
+let baseStatusCache = null;
+function getBaseStatus() {
+    if (baseStatusCache) return baseStatusCache;
+    try {
+        baseStatusCache = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'status.json'), 'utf8'));
+    } catch (e) {
+        baseStatusCache = { generatedAt: null, online: [], offline: [] };
+    }
+    return baseStatusCache;
+}
+
+// Serve o status.json mesclando o arquivo estático base com as confirmações
+// recentes reportadas pelo player durante o uso real (sem chamadas extras ao COR).
+app.get('/status.json', (req, res) => {
+    const base = getBaseStatus();
+    const onlineSet = new Set(base.online || []);
+    const offlineSet = new Set(base.offline || []);
+    const now = Date.now();
+    let latestAt = base.generatedAt ? Date.parse(base.generatedAt) || 0 : 0;
+    for (const [id, entry] of liveStatus.entries()) {
+        if (now - entry.at >= LIVE_STATUS_TTL_MS) { liveStatus.delete(id); continue; }
+        if (entry.status === 'online') { onlineSet.add(id); offlineSet.delete(id); }
+        else { offlineSet.add(id); onlineSet.delete(id); }
+        if (entry.at > latestAt) latestAt = entry.at;
+    }
+    const online = [...onlineSet];
+    const offline = [...offlineSet];
+    res.set('Cache-Control', 'no-store');
+    res.json({
+        generatedAt: latestAt ? new Date(latestAt).toISOString() : base.generatedAt,
+        total: online.length + offline.length,
+        onlineCount: online.length,
+        offlineCount: offline.length,
+        online,
+        offline
+    });
+});
+
+// Recebe confirmações passivas do player (online/offline) com validação estrita e rate limit.
+app.post('/api/status-report', express.json({ limit: '1kb' }), (req, res) => {
+    const ip = req.headers['cf-connecting-ip'] || req.ip || 'local';
+    const now = Date.now();
+    let rl = reportRate.get(ip);
+    if (!rl || now > rl.resetAt) { rl = { count: 0, resetAt: now + 60000 }; reportRate.set(ip, rl); }
+    if (++rl.count > 120) return res.status(429).end();
+    const rawId = req.body && req.body.id != null ? String(req.body.id).trim() : '';
+    const status = req.body && req.body.status;
+    if (!/^\d{1,8}$/.test(rawId) || (status !== 'online' && status !== 'offline')) {
+        return res.status(400).end();
+    }
+    const id = rawId.padStart(6, '0');
+    if (liveStatus.size > 10000 && !liveStatus.has(id)) return res.status(204).end();
+    liveStatus.set(id, { status, at: now });
+    scheduleSaveLiveStatus();
+    res.status(204).end();
+});
+
 // Servir arquivos estáticos da pasta public
 app.use(express.static('public'));
 

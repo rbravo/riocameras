@@ -3162,6 +3162,16 @@
                 entry.marker.setStyle(markerStyle(entry, selected === entry));
                 try { if (clusters.hasLayer(entry.marker)) clusters.refreshClusters(entry.marker); } catch (e) { }
                 updateFilterCounts();
+                if (sameOrigin && entry.cam.source !== 'youtube') {
+                    try {
+                        fetch('/api/status-report', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ id: cameraId, status: newStatus }),
+                            keepalive: true
+                        }).catch(() => { });
+                    } catch (e) { }
+                }
             };
             chipsEl.addEventListener('click', (e) => {
                 const btn = e.target.closest('[data-chip]');
