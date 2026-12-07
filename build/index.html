@@ -961,37 +961,43 @@
             pointer-events: none;
         }
 
-        .feed:fullscreen,
-        .feed:-webkit-full-screen {
-            width: 100vw;
-            height: 100vh;
-            margin: 0;
+        /* Feed em tela cheia. A classe .is-fs é posta pelo JS (syncFullscreenUi),
+           tanto na tela cheia do navegador quanto no modo alternativo
+           (.is-pseudo-fs). Não usar :fullscreen e :-webkit-full-screen na mesma
+           regra: o navegador que não conhece um deles descarta a regra inteira. */
+        .feed.is-fs {
             border-radius: 0;
             aspect-ratio: auto;
             background: #000;
         }
 
+        /* Modo alternativo (sem a API de tela cheia): ocupa a janela via CSS */
         .feed.is-pseudo-fs {
             position: fixed !important;
             inset: 0 !important;
             z-index: 9999 !important;
             width: 100vw !important;
+            height: 100vh !important;
             height: 100dvh !important;
+            min-height: 0 !important;
+            max-width: none !important;
+            max-height: none !important;
             margin: 0 !important;
-            border-radius: 0 !important;
-            aspect-ratio: auto !important;
-            background: #000 !important;
         }
 
-        .feed:fullscreen .feed-fs-title,
-        .feed:-webkit-full-screen .feed-fs-title,
-        .feed.is-pseudo-fs .feed-fs-title {
+        /* O feed fica dentro do popup / painel, que têm z-index próprio: sem
+           isto o cabeçalho (1100) passa por cima e esconde o botão de sair */
+        .map-wrap:has(.feed.is-pseudo-fs),
+        .pin-panel:has(.feed.is-pseudo-fs),
+        .m-panel:has(.feed.is-pseudo-fs) {
+            z-index: 1200;
+        }
+
+        .feed.is-fs .feed-fs-title {
             display: block;
         }
 
-        .feed:fullscreen .feed-fs-btn,
-        .feed:-webkit-full-screen .feed-fs-btn,
-        .feed.is-pseudo-fs .feed-fs-btn {
+        .feed.is-fs .feed-fs-btn {
             top: 16px;
             right: 16px;
             width: 38px;
@@ -999,9 +1005,7 @@
             display: inline-flex;
         }
 
-        .feed:fullscreen .feed-badge,
-        .feed:-webkit-full-screen .feed-badge,
-        .feed.is-pseudo-fs .feed-badge {
+        .feed.is-fs .feed-badge {
             top: 16px;
             left: 16px;
             font-size: 12px;
@@ -1590,7 +1594,7 @@
             cursor: pointer;
         }
 
-        /* "Abrir em tela cheia": ação principal, em verde */
+        /* "Abrir em nova aba" (página do COR / YouTube), em verde */
         .m-open {
             background: rgba(79, 209, 139, 0.14);
             color: #a6e6c0;
@@ -2507,16 +2511,16 @@
             return document.fullscreenElement || document.webkitFullscreenElement || pseudoFsFeed;
         }
 
-        function syncFullscreenButtons() {
+        // Marca o feed em tela cheia (.is-fs, usada no CSS) e atualiza os botões
+        function syncFullscreenUi() {
             const fsEl = getFullscreenElement();
+            document.querySelectorAll('.feed').forEach((feed) => feed.classList.toggle('is-fs', feed === fsEl));
             document.querySelectorAll('.feed-fs-btn').forEach((btn) => {
-                const feed = btn.closest('.feed');
-                const active = !!(feed && fsEl === feed);
+                const active = btn.closest('.feed') === fsEl;
                 btn.innerHTML = active ? ICON.compress : ICON.expand;
                 const label = active ? 'Sair da tela cheia' : 'Tela cheia';
                 btn.title = label;
                 btn.setAttribute('aria-label', label);
-                btn.setAttribute('aria-pressed', String(active));
             });
         }
 
@@ -2524,7 +2528,7 @@
             if (pseudoFsFeed) {
                 pseudoFsFeed.classList.remove('is-pseudo-fs');
                 pseudoFsFeed = null;
-                syncFullscreenButtons();
+                syncFullscreenUi();
                 return;
             }
             if (document.fullscreenElement && document.exitFullscreen) {
@@ -2541,29 +2545,25 @@
                 return;
             }
             if (pseudoFsFeed) exitFeedFullscreen();
+            // Sem tela cheia de elemento: player nativo do <video> (iPhone) ou modo CSS
+            const fallback = () => {
+                const v = feed.querySelector('video');
+                if (v && typeof v.webkitEnterFullscreen === 'function') {
+                    try { v.webkitEnterFullscreen(); return; } catch (e) { }
+                }
+                pseudoFsFeed = feed;
+                feed.classList.add('is-pseudo-fs');
+                syncFullscreenUi();
+            };
             const req = feed.requestFullscreen || feed.webkitRequestFullscreen;
             if (typeof req === 'function') {
                 try {
                     const p = req.call(feed);
-                    if (p && typeof p.catch === 'function') {
-                        p.catch(() => {
-                            const v = feed.querySelector('video');
-                            if (v && typeof v.webkitEnterFullscreen === 'function') { try { v.webkitEnterFullscreen(); return; } catch (e) { } }
-                            pseudoFsFeed = feed;
-                            feed.classList.add('is-pseudo-fs');
-                            syncFullscreenButtons();
-                        });
-                    }
+                    if (p && typeof p.catch === 'function') p.catch(fallback);
                     return;
                 } catch (e) { }
             }
-            const v = feed.querySelector('video');
-            if (v && typeof v.webkitEnterFullscreen === 'function') {
-                try { v.webkitEnterFullscreen(); return; } catch (e) { }
-            }
-            pseudoFsFeed = feed;
-            feed.classList.add('is-pseudo-fs');
-            syncFullscreenButtons();
+            fallback();
         }
 
         function attachFeedFullscreen(feed) {
@@ -2582,11 +2582,11 @@
                     toggleFeedFullscreen(feed);
                 });
             }
-            syncFullscreenButtons();
+            syncFullscreenUi();
         }
 
-        document.addEventListener('fullscreenchange', syncFullscreenButtons);
-        document.addEventListener('webkitfullscreenchange', syncFullscreenButtons);
+        document.addEventListener('fullscreenchange', syncFullscreenUi);
+        document.addEventListener('webkitfullscreenchange', syncFullscreenUi);
 
         function buildCameraShareUrl(cam) {
             const u = new URL(location.href);
@@ -2724,10 +2724,8 @@
                     <iframe id="cam-iframe-${key}" class="cam-iframe" src="${embedUrl}" title="${esc(cam.titulo)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
                     <div class="feed-status">Conectando…</div>
                     ${badge}
-                    <button type="button" class="feed-fs-btn" title="Tela cheia" aria-label="Tela cheia" aria-pressed="false">${ICON.expand}</button>
-                    <div class="feed-fs-title">${esc(cam.titulo)}</div>
                 `;
-                attachFeedFullscreen(feed);
+                // Sem o botão de tela cheia: o player do YouTube já tem o dele
                 const iframeEl = document.getElementById(`cam-iframe-${key}`);
                 clearCameraTimeouts(key);
                 cameraTimeouts[key] = {};
@@ -2750,7 +2748,7 @@
                 <video id="cam-video-${key}" autoplay muted playsinline></video>
                 <div class="feed-status">Conectando…</div>
                 ${badge}
-                <button type="button" class="feed-fs-btn" title="Tela cheia" aria-label="Tela cheia" aria-pressed="false">${ICON.expand}</button>
+                <button type="button" class="feed-fs-btn" title="Tela cheia" aria-label="Tela cheia">${ICON.expand}</button>
                 <div class="feed-fs-title">${esc(cam.titulo)}</div>
                 <div class="feed-note">pode levar até 30s para carregar</div>
             `;
@@ -2923,7 +2921,7 @@
                     </div>
                     <div class="m-actions">
                         <button type="button" class="m-share" data-action="share" title="Copiar link desta câmera" aria-label="Copiar link desta câmera">${ICON.link}</button>
-                        <a class="m-open" href="${cam.pageUrl}" target="_blank" rel="noopener" title="Abrir em tela cheia" aria-label="Abrir em tela cheia">${ICON.expand}</a>
+                        <a class="m-open" href="${cam.pageUrl}" target="_blank" rel="noopener" title="Abrir em nova aba" aria-label="Abrir em nova aba">${ICON.external}</a>
                         <button type="button" class="m-close" data-action="close" aria-label="Fechar">×</button>
                     </div>
                 </div>
