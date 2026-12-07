@@ -81,8 +81,7 @@ const EXTRA_YT_CAMERAS = [
     { apiId: 'YT0001', nome: 'PRAIA DE COPACABANA - POSTO 3 (ORLA)', lat: -22.9688, lon: -43.1782, channelId: 'UChWGYkK0I8U83C0FxAxWy4w', match: /posto\s*3/i, fallbackVideoId: 'mWJXvFSirAc' },
     { apiId: 'YT0002', nome: 'PRAIA DE COPACABANA - POSTO 6 (ORLA)', lat: -22.9842, lon: -43.1892, channelId: 'UChWGYkK0I8U83C0FxAxWy4w', match: /^(?!.*panorama).*posto\s*6/i, fallbackVideoId: 'A9Ztonz1Lgs' },
     { apiId: 'YT0003', nome: 'PRAIA DE COPACABANA - POSTO 6 (PANORAMA)', lat: -22.9830, lon: -43.1899, channelId: 'UChWGYkK0I8U83C0FxAxWy4w', match: /panorama.*posto\s*6/i, fallbackVideoId: 'Bz9Hkrk1NcY' },
-    { apiId: 'YT0004', nome: 'AEROPORTO SANTOS DUMONT (SDU)', lat: -22.9105, lon: -43.1631, channelId: 'UCNKQAsFBh59t4IixJDJYz-Q', match: /santos\s*dumont|\bsdu\b/i, fallbackVideoId: 'midlOgNUlmw' },
-    { apiId: 'YT0005', nome: 'AEROPORTO INTERNACIONAL DO GALEÃO (GIG)', lat: -22.8099, lon: -43.2506, channelId: 'UCNKQAsFBh59t4IixJDJYz-Q', match: /gale[aã]o|\bgig\b/i, fallbackVideoId: 'Uo_D_8HeORI' }
+    { apiId: 'YT0004', nome: 'AEROPORTO SANTOS DUMONT (SDU)', lat: -22.9105, lon: -43.1631, channelId: 'UCNKQAsFBh59t4IixJDJYz-Q', match: /santos\s*dumont|\bsdu\b/i, fallbackVideoId: 'midlOgNUlmw' }
 ];
 const ytResolved = new Map(); // apiId -> { videoId, online }
 EXTRA_YT_CAMERAS.forEach(c => ytResolved.set(c.apiId, { videoId: c.fallbackVideoId, online: true }));
