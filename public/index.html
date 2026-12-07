@@ -1172,6 +1172,7 @@
 
         /* Painel de câmeras fixadas (desktop) */
         .pin-panel {
+            position: relative;
             flex: none;
             width: 380px;
             display: flex;
@@ -1179,6 +1180,56 @@
             min-height: 0;
             border-left: 1px solid var(--line);
             background: var(--bg);
+        }
+
+        /* Alça na borda esquerda para ajustar a largura do painel */
+        .pin-resize {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: -5px;
+            z-index: 5;
+            width: 9px;
+            cursor: col-resize;
+            touch-action: none;
+        }
+
+        .pin-resize::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 3px;
+            width: 3px;
+            transition: background-color .15s;
+        }
+
+        .pin-resize:hover::after {
+            background: #5b626b;
+            transition-delay: .1s;
+        }
+
+        .pin-resize:focus-visible {
+            outline: none;
+        }
+
+        .pin-resize:focus-visible::after,
+        .is-pin-resizing .pin-resize::after {
+            background: var(--live);
+            transition-delay: 0s;
+        }
+
+        /* Durante o arraste: cursor fixo, sem seleção de texto, e os iframes
+           (YouTube) e o mapa não "roubam" o ponteiro */
+        .is-pin-resizing,
+        .is-pin-resizing * {
+            cursor: col-resize !important;
+            user-select: none !important;
+        }
+
+        .is-pin-resizing iframe,
+        .is-pin-resizing .leaflet-container {
+            pointer-events: none;
         }
 
         .pin-header {
@@ -1647,6 +1698,7 @@
 
         <!-- Câmeras fixadas (somente desktop) -->
         <aside class="pin-panel" id="pin-panel">
+            <div class="pin-resize" id="pin-resize" role="separator" aria-orientation="vertical" aria-label="Largura do painel de fixadas" tabindex="0" title="Arraste para ajustar a largura · clique duplo volta ao padrão"></div>
             <div class="pin-header">
                 <div class="pin-title">Fixadas</div>
                 <div class="pin-count" id="pin-count">0</div>
@@ -2797,6 +2849,75 @@
         document.getElementById('pin-clear').addEventListener('click', () => {
             [...pinned.keys()].forEach(unpinCamera);
         });
+
+        // ---- Largura do painel: arrastar a borda esquerda (ou setas no teclado) ----
+        // pinWidth é a largura escolhida; a exibida é limitada para o mapa nunca
+        // ficar com menos de MAP_W_MIN. Se a janela diminuir e depois voltar a
+        // crescer, o painel volta à largura escolhida.
+        const PIN_WIDTH_KEY = 'riocameras.pinWidth';
+        const PIN_W_DEFAULT = 380, PIN_W_MIN = 280, MAP_W_MIN = 360;
+        const pinPanel = document.getElementById('pin-panel');
+        const pinResize = document.getElementById('pin-resize');
+        let pinWidth = parseInt(storage.get(PIN_WIDTH_KEY), 10) || PIN_W_DEFAULT;
+
+        function layoutPinPanel() {
+            const max = Math.max(PIN_W_MIN, window.innerWidth - MAP_W_MIN);
+            const w = Math.round(Math.min(Math.max(pinWidth, PIN_W_MIN), max));
+            pinPanel.style.width = w + 'px';
+            pinResize.setAttribute('aria-valuemin', PIN_W_MIN);
+            pinResize.setAttribute('aria-valuemax', max);
+            pinResize.setAttribute('aria-valuenow', w);
+            return w;
+        }
+
+        // Muda a largura escolhida; pan: false mantém o mapa parado sob o cursor
+        function setPinWidth(w, { save = true } = {}) {
+            pinWidth = w;
+            pinWidth = layoutPinPanel();
+            map.invalidateSize({ pan: false, debounceMoveend: true });
+            if (save) storage.set(PIN_WIDTH_KEY, String(pinWidth));
+        }
+
+        pinResize.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            const startX = e.clientX;
+            const startW = pinPanel.getBoundingClientRect().width;
+            let nextW = startW, raf = 0;
+            pinResize.setPointerCapture(e.pointerId);
+            document.body.classList.add('is-pin-resizing');
+            const onMove = (ev) => {
+                nextW = startW + (startX - ev.clientX); // borda para a esquerda = mais largo
+                if (!raf) raf = requestAnimationFrame(() => { raf = 0; setPinWidth(nextW, { save: false }); });
+            };
+            // lostpointercapture vem depois do pointerup/pointercancel: fim do arraste
+            const onEnd = () => {
+                cancelAnimationFrame(raf);
+                pinResize.removeEventListener('pointermove', onMove);
+                pinResize.removeEventListener('lostpointercapture', onEnd);
+                document.body.classList.remove('is-pin-resizing');
+                setPinWidth(nextW);
+            };
+            pinResize.addEventListener('pointermove', onMove);
+            pinResize.addEventListener('lostpointercapture', onEnd);
+        });
+
+        pinResize.addEventListener('dblclick', () => setPinWidth(PIN_W_DEFAULT));
+
+        pinResize.addEventListener('keydown', (e) => {
+            const cur = pinPanel.getBoundingClientRect().width;
+            const step = e.shiftKey ? 80 : 20;
+            const w = { ArrowLeft: cur + step, ArrowRight: cur - step, Home: PIN_W_MIN, End: Infinity, Enter: PIN_W_DEFAULT }[e.key];
+            if (w === undefined) return;
+            e.preventDefault();
+            setPinWidth(w);
+        });
+
+        // Aplica a largura salva e reajusta quando a janela muda de tamanho
+        // (o próprio Leaflet já chama invalidateSize no resize da janela)
+        layoutPinPanel();
+        map.invalidateSize();
+        window.addEventListener('resize', layoutPinPanel);
 
         // ============================================================
         //  Busca (ruas/câmeras por nome ou ID, e bairros)
