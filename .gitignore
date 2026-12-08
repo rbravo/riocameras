@@ -4,3 +4,5 @@ node_modules/
 .DS_Store
 .wrangler/
 proxy/.wrangler/
+data/live-status.json
+data/live-status.json.tmp
