@@ -1325,6 +1325,47 @@
             transition-delay: 0s;
         }
 
+        /* Pegador sempre visível no meio da borda (pílula com pontinhos "⋮"):
+           mostra que a borda se arrasta sem precisar passar o mouse */
+        .pin-grip {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            z-index: 1;
+            width: 10px;
+            height: 30px;
+            border: 1px solid var(--line-2);
+            border-radius: 5px;
+            background: var(--surface);
+            color: #767d86;
+            transform: translate(-50%, -50%);
+            transition: color .15s, border-color .15s, background-color .15s;
+            pointer-events: none;
+        }
+
+        .pin-grip::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 2px;
+            height: 16px;
+            transform: translate(-50%, -50%);
+            background: radial-gradient(circle, currentColor 1px, transparent 1.2px) center top / 2px 4px repeat-y;
+        }
+
+        .pin-resize:hover .pin-grip {
+            border-color: #5b626b;
+            color: #d4d8dc;
+        }
+
+        .pin-resize:focus-visible .pin-grip,
+        .is-pin-resizing .pin-grip {
+            border-color: var(--live);
+            background: #1a2a22;
+            color: var(--live);
+        }
+
         /* Durante o arraste: cursor fixo, sem seleção de texto, e os iframes
            (YouTube) e o mapa não "roubam" o ponteiro */
         .is-pin-resizing,
@@ -1804,7 +1845,7 @@
 
         <!-- Câmeras fixadas (somente desktop) -->
         <aside class="pin-panel" id="pin-panel">
-            <div class="pin-resize" id="pin-resize" role="separator" aria-orientation="vertical" aria-label="Largura do painel de fixadas" tabindex="0" title="Arraste para ajustar a largura · clique duplo volta ao padrão"></div>
+            <div class="pin-resize" id="pin-resize" role="separator" aria-orientation="vertical" aria-label="Largura do painel de fixadas" tabindex="0" title="Arraste para ajustar a largura · clique duplo volta ao padrão"><span class="pin-grip" aria-hidden="true"></span></div>
             <div class="pin-header">
                 <div class="pin-title">Fixadas</div>
                 <div class="pin-count" id="pin-count">0</div>
