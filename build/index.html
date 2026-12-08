@@ -1305,7 +1305,7 @@
             position: absolute;
             top: 0;
             bottom: 0;
-            left: 3px;
+            left: 4px; /* centrada na borda de 1px do painel (x = 5 da alça) */
             width: 3px;
             transition: background-color .15s;
         }
@@ -1325,45 +1325,32 @@
             transition-delay: 0s;
         }
 
-        /* Pegador sempre visível no meio da borda (pílula com pontinhos "⋮"):
-           mostra que a borda se arrasta sem precisar passar o mouse */
+        /* Pegador no estilo do VS Code: três pontinhos (⋮) sobre a borda, no
+           meio da altura, sempre visíveis: mostram que a borda se arrasta sem
+           precisar passar o mouse. Pontos de 3px a cada 6px, na mesma coluna
+           da linha de destaque. */
         .pin-grip {
             position: absolute;
             top: 50%;
-            left: 50%;
+            left: 4px;
             z-index: 1;
-            width: 10px;
-            height: 30px;
-            border: 1px solid var(--line-2);
-            border-radius: 5px;
-            background: var(--surface);
-            color: #767d86;
-            transform: translate(-50%, -50%);
-            transition: color .15s, border-color .15s, background-color .15s;
+            width: 3px;
+            height: 18px;
+            margin-top: -9px;
+            color: #60666e;
+            background: radial-gradient(circle, currentColor 1.1px, transparent 1.6px) center top / 3px 6px repeat-y;
+            transition: color .15s;
             pointer-events: none;
         }
 
-        .pin-grip::before {
-            content: '';
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            width: 2px;
-            height: 16px;
-            transform: translate(-50%, -50%);
-            background: radial-gradient(circle, currentColor 1px, transparent 1.2px) center top / 2px 4px repeat-y;
-        }
-
         .pin-resize:hover .pin-grip {
-            border-color: #5b626b;
             color: #d4d8dc;
         }
 
+        /* Sobre a linha verde, os pontos viram "furos" escuros */
         .pin-resize:focus-visible .pin-grip,
-        .is-pin-resizing .pin-grip {
-            border-color: var(--live);
-            background: #1a2a22;
-            color: var(--live);
+        .is-pin-resizing .pin-resize .pin-grip {
+            color: var(--bg);
         }
 
         /* Durante o arraste: cursor fixo, sem seleção de texto, e os iframes
