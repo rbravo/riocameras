@@ -9,7 +9,8 @@
     "build": "node build-script.js",
     "deploy": "node deploy-github.js",
     "update-cameras": "node update-cameras.js",
-    "check-cameras": "node check-cameras.js"
+    "check-cameras": "node check-cameras.js",
+    "leiseca": "node leiseca.js"
   },
   "dependencies": {
     "express": "^4.18.2"

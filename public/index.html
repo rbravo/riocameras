@@ -56,6 +56,7 @@
             --brt: #5a95e6;
             --link: #9fe3bd;
             --link-hover: #d4f5e2;
+            --leiseca: #ff8a3d;
             --mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
         }
 
@@ -829,6 +830,208 @@
             box-shadow: none;
         }
 
+        /* Operações da Lei Seca: quadrado laranja com cone (as câmeras são bolinhas) */
+        .chip-cone {
+            flex: none;
+            display: grid;
+            place-items: center;
+            width: 15px;
+            height: 15px;
+            border-radius: 4px;
+            background: var(--leiseca);
+            color: var(--bg);
+        }
+
+        .chip-cone svg {
+            width: 11px;
+            height: 11px;
+        }
+
+        .chip[aria-pressed="false"] .chip-cone {
+            background: transparent;
+            color: #5a6068;
+            box-shadow: inset 0 0 0 1.5px #5a6068;
+        }
+
+        /* Desktop: os filtros ficam numa caixa, um embaixo do outro (legenda do
+           mapa). No mobile continuam numa linha só com rolagem (veja o @media). */
+        @media (min-width: 760px) {
+            .filter-chips {
+                flex-direction: column;
+                flex-wrap: nowrap;
+                gap: 2px;
+                min-width: 172px;
+                padding: 6px;
+                border-radius: 12px;
+                border: 1px solid #3a3f46;
+                background: rgba(27, 30, 34, 0.92);
+                -webkit-backdrop-filter: blur(8px);
+                backdrop-filter: blur(8px);
+                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+            }
+
+            /* Antes de os filtros carregarem: sem caixa vazia (regras separadas:
+               navegador sem :has() descartaria as duas juntas) */
+            .filter-chips:empty {
+                display: none;
+            }
+
+            .filter-chips:not(:has(> .chip:not([hidden]))) {
+                display: none;
+            }
+
+            /* Ícone numa coluna fixa (nomes alinhados) e contagem à direita */
+            .filter-chips .chip {
+                display: grid;
+                grid-template-columns: 24px 1fr auto;
+                justify-items: start;
+                gap: 8px;
+                width: 100%;
+                height: 30px;
+                padding: 0 8px 0 6px;
+                border: 0;
+                border-radius: 8px;
+                background: transparent;
+                box-shadow: none;
+                -webkit-backdrop-filter: none;
+                backdrop-filter: none;
+            }
+
+            .filter-chips .chip > :first-child {
+                justify-self: center;
+            }
+
+            .filter-chips .chip-count {
+                justify-self: end;
+            }
+
+            .filter-chips .chip:hover {
+                background: rgba(255, 255, 255, 0.06);
+            }
+
+            .filter-chips .chip[aria-pressed="false"] {
+                background: transparent;
+                color: #7d838b;
+            }
+
+            .filter-chips .chip[aria-pressed="false"]:hover {
+                background: rgba(255, 255, 255, 0.04);
+            }
+
+            /* Lei Seca é outra camada: uma linha a separa dos filtros de câmera */
+            .filter-chips .chip-leiseca {
+                margin-top: 7px;
+            }
+
+            .filter-chips .chip-leiseca::before {
+                content: '';
+                position: absolute;
+                left: 6px;
+                right: 6px;
+                top: -5px;
+                border-top: 1px solid var(--line);
+            }
+        }
+
+        .ls-marker {
+            background: transparent;
+            border: 0;
+        }
+
+        .ls-pin {
+            display: grid;
+            place-items: center;
+            width: 26px;
+            height: 26px;
+            border-radius: 8px;
+            background: var(--leiseca);
+            color: var(--bg);
+            border: 2px solid #fff;
+            box-shadow: 0 0 0 2px rgba(15, 17, 19, 0.7), 0 4px 12px rgba(0, 0, 0, 0.5);
+            transition: transform 0.15s ease;
+        }
+
+        .ls-pin svg {
+            width: 16px;
+            height: 16px;
+        }
+
+        .ls-marker:hover .ls-pin {
+            transform: scale(1.12);
+        }
+
+        /* Local aproximado (só a via ou só o bairro): borda tracejada */
+        .ls-pin.is-approx {
+            border-style: dashed;
+            opacity: 0.9;
+        }
+
+        .ls-popup .leaflet-popup-content-wrapper {
+            background: var(--surface);
+            color: var(--text);
+            border: 1px solid var(--line-2);
+            border-radius: 12px;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+        }
+
+        .ls-popup .leaflet-popup-tip {
+            background: var(--surface);
+            border: 1px solid var(--line-2);
+        }
+
+        .ls-popup .leaflet-popup-content {
+            margin: 12px 14px;
+            font: 13px/1.45 Geist, system-ui, sans-serif;
+        }
+
+        .ls-popup a.leaflet-popup-close-button {
+            color: var(--muted);
+        }
+
+        .ls-pop-meta {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px 8px;
+            margin-bottom: 6px;
+            font-family: var(--mono);
+            font-size: 11px;
+            color: var(--muted);
+        }
+
+        .ls-badge {
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: rgba(255, 138, 61, 0.15);
+            color: #ffb27d;
+            font-weight: 500;
+            letter-spacing: 0.04em;
+        }
+
+        .ls-pop-title {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .ls-pop-text {
+            color: #d6d9dd;
+        }
+
+        .ls-pop-note {
+            margin-top: 8px;
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .ls-pop-src {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin-top: 8px;
+            font-size: 12px;
+        }
+
         /* Feed de vídeo (popup, card fixado e painel do mobile) */
         .feed {
             position: relative;
@@ -863,11 +1066,31 @@
             position: absolute;
             inset: 0;
             display: grid;
-            place-items: center;
+            place-content: center;
+            justify-items: center;
+            gap: 10px;
             font-family: var(--mono);
             font-size: 12px;
             color: var(--muted-2);
             pointer-events: none;
+        }
+
+        /* Círculo girando acima do "Conectando…". No CSS (não no HTML) porque o
+           "Reconectando…" troca o texto com textContent e apagaria o elemento. */
+        .feed-status::before {
+            content: '';
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            border: 2.5px solid rgba(255, 255, 255, 0.12);
+            border-top-color: var(--live);
+            animation: rcSpin 0.8s linear infinite;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .feed-status::before {
+                animation-duration: 2.4s;
+            }
         }
 
         .feed-badge {
@@ -3325,6 +3548,118 @@
             boot();
         });
 
+        // ============================================================
+        //  Operações da Lei Seca (#ResumoBOLS do @leisecarj_)
+        // ------------------------------------------------------------
+        //  O server.js lê o resumo em texto no site leisecarj.rio.br a cada
+        //  30 min, localiza cada operação e devolve só as que estão valendo
+        //  (a do dia D fica até D+1 às 07:00). Sem o endpoint, nada aparece.
+        // ============================================================
+        const leiSeca = (() => {
+            const LEISECA_URL = API_BASE + '/api/leiseca';
+            const PREF_KEY = 'riocameras.leiseca';
+            // Cone em 3 faixas (o vão entre elas é a faixa refletiva) + base
+            const CONE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 3h4l1.27 4.5H8.73zM8.17 9.5h7.66l1 3.5H7.19zM6.63 15h10.74l1.27 4.5H5.36z"/><rect x="3" y="19.5" width="18" height="2.5" rx="1"/></svg>';
+            const NOTE = {
+                via: 'Local aproximado: a rua está certa, mas o ponto exato pode variar.',
+                bairro: 'Local aproximado: só deu para achar o bairro/município.'
+            };
+            const layer = L.layerGroup();
+            let ops = [];
+            let source = 'https://www.leisecarj.rio.br/resumobols-1';
+            let on = storage.get(PREF_KEY) !== '0';
+            let liveCount = 0;
+            let chipEl = null;
+            let started = false;
+
+            const fmtDay = (date) => new Date(date + 'T12:00:00-03:00').toLocaleDateString('pt-BR',
+                { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' });
+            const fmtUntil = (iso) => new Date(iso).toLocaleString('pt-BR',
+                { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+
+            function popupHtml(o) {
+                return `
+                    <div class="ls-pop-meta"><span class="ls-badge">LEI SECA</span><span>${esc(fmtDay(o.date))} · até ${esc(fmtUntil(o.expiresAt))}</span></div>
+                    <div class="ls-pop-title">${esc(o.place || 'Operação Lei Seca')}</div>
+                    <div class="ls-pop-text">${esc(o.text)}</div>
+                    ${NOTE[o.precision] ? `<div class="ls-pop-note">${NOTE[o.precision]}</div>` : ''}
+                    <a class="ls-pop-src" href="${esc(source)}" target="_blank" rel="noopener">Fonte: #ResumoBOLS LeiSecaRJ ${ICON.external}</a>`;
+            }
+
+            function render() {
+                layer.clearLayers();
+                const now = Date.now();
+                const live = ops.filter(o => o.lat != null && o.lon != null && Date.parse(o.expiresAt) > now);
+                live.forEach(o => {
+                    const approx = o.precision === 'via' || o.precision === 'bairro';
+                    const icon = L.divIcon({
+                        className: 'ls-marker',
+                        html: `<div class="ls-pin${approx ? ' is-approx' : ''}">${CONE}</div>`,
+                        iconSize: [30, 30],
+                        iconAnchor: [15, 15],
+                        popupAnchor: [0, -14]
+                    });
+                    const marker = L.marker([o.lat, o.lon], { icon, title: `Lei Seca · ${o.place}`, zIndexOffset: 800, riseOnHover: true });
+                    marker.bindPopup(popupHtml(o), { className: 'ls-popup', maxWidth: 300, minWidth: 220 });
+                    layer.addLayer(marker);
+                    // Só o bairro: um círculo mostra a incerteza
+                    if (o.precision === 'bairro') {
+                        layer.addLayer(L.circle([o.lat, o.lon], {
+                            radius: 700, interactive: false, color: '#ff8a3d', weight: 1, opacity: 0.6,
+                            dashArray: '4 4', fillColor: '#ff8a3d', fillOpacity: 0.08
+                        }));
+                    }
+                });
+                liveCount = live.length;
+                if (on && liveCount) layer.addTo(map); else layer.remove();
+                ensureChip();
+            }
+
+            // Chip junto dos filtros de câmera (o boot() recria os chips: chama de novo)
+            function ensureChip() {
+                const chipsEl = document.getElementById('filter-chips');
+                if (!chipEl) {
+                    chipEl = document.createElement('button');
+                    chipEl.type = 'button';
+                    chipEl.className = 'chip chip-leiseca';
+                    chipEl.title = 'Operações da Lei Seca de hoje (fonte: #ResumoBOLS do @leisecarj_)';
+                    chipEl.innerHTML = `<span class="chip-cone">${CONE}</span><span class="chip-label">Lei Seca</span><span class="chip-count"></span>`;
+                    chipEl.addEventListener('click', () => {
+                        on = !on;
+                        storage.set(PREF_KEY, on ? '1' : '0');
+                        if (on && liveCount) layer.addTo(map); else layer.remove();
+                        ensureChip();
+                    });
+                }
+                if (!chipsEl.contains(chipEl)) chipsEl.appendChild(chipEl);
+                chipEl.hidden = !liveCount;
+                chipEl.setAttribute('aria-pressed', String(on));
+                chipEl.querySelector('.chip-count').textContent = fmt(liveCount);
+            }
+
+            async function load() {
+                try {
+                    const r = await fetch(LEISECA_URL, { cache: 'no-cache' });
+                    if (!r.ok) return;
+                    const j = await r.json();
+                    ops = Array.isArray(j.operations) ? j.operations : [];
+                    if (j.source) source = j.source;
+                    render();
+                } catch (e) { /* sem Lei Seca o mapa segue normal */ }
+            }
+
+            function start() {
+                if (started) return;
+                started = true;
+                load();
+                // Novas operações entram e as vencidas (07h do dia seguinte) saem
+                setInterval(load, 10 * 60 * 1000);
+            }
+
+            return { start, ensureChip };
+        })();
+        leiSeca.start();
+
         // Carrega a lista (estática ou via proxy) e monta o mapa.
         async function boot() {
             setLoading('Carregando câmeras', 'Buscando a lista de câmeras…');
@@ -3528,6 +3863,7 @@
                 applyFilters();
             });
             applyFilters();
+            leiSeca.ensureChip(); // os chips acabaram de ser recriados
             finishLoading();
 
             // ---- Restaura as fixadas da última visita ---------------------------

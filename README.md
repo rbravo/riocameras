@@ -16,6 +16,7 @@ Visualizador interativo das câmeras de monitoramento do Rio de Janeiro em mapa.
 - 📍 Marcadores customizados para cada câmera
 - 🎥 Visualização da câmera em popup ao clicar
 - 🟢 Indicação de status: verde = funcionando, cinza = fora do ar (verificado a cada ~3 dias)
+- 🚧 Operações da Lei Seca do dia no mapa (do #ResumoBOLS do @leisecarj_)
 - 🆓 100% gratuito e open source
 
 ## 🚀 Como usar
@@ -76,6 +77,7 @@ riocameras/
 ├── .github/workflows/
 │   └── deploy.yml       # Build + deploy no GitHub Pages (a cada push)
 ├── server.js            # Servidor Express
+├── leiseca.js           # Operações da Lei Seca (lê o #ResumoBOLS e localiza no mapa)
 ├── build-script.js      # Script de build
 ├── check-cameras.js     # Verifica quais câmeras estão no ar -> public/status.json
 ├── check-and-push.cmd   # Roda o check + commit + push (para o Agendador do Windows)
@@ -111,6 +113,36 @@ precisa**: só se aparecer que o push falhou, aí você roda `git push`.
 
 Pré-requisitos: `npm install` (instala o Playwright), **Google Chrome** instalado
 e credencial do git salva (para o `git push` rodar sem pedir senha).
+
+## 🚧 Operações da Lei Seca
+
+O `server.js` mostra no mapa as operações da Lei Seca do dia (chip **Lei Seca**,
+cone laranja). Quem faz o trabalho é o [`leiseca.js`](leiseca.js):
+
+1. **Fonte:** o perfil [@leisecarj_](https://www.instagram.com/leisecarj_/) posta o
+   *#ResumoBOLS* como imagem, mas o site dele ([leisecarj.rio.br](https://www.leisecarj.rio.br/resumobols-1))
+   publica o mesmo resumo **em texto** (um post por mês, atualizado todo dia).
+   Lemos o texto, então não precisa de OCR, login no Instagram nem chave de API.
+2. **Localização sem LLM:** um parser separa local, via principal, transversal,
+   referência e sentido de cada linha. Com dados do OpenStreetMap
+   (Nominatim + Overpass), acha o cruzamento das vias ou a referência perto da
+   via. Se só achar a rua ou o bairro, o marcador fica tracejado ("local aproximado").
+3. **A cada 30 min** relê o site. Tudo fica em `data/leiseca.json`: dias já lidos
+   (com hash do texto, para reprocessar só o que mudou, ex.: "CANCELADA") e as
+   coordenadas em cache.
+4. **Validade:** a operação do dia D fica no mapa até **D+1 às 07:00**.
+
+```bash
+npm run leiseca                       # uma checagem, mostra onde cada operação caiu
+node leiseca.js --date 2026-12-11     # também localiza um dia passado (teste)
+curl localhost:3000/api/leiseca       # operações em vigor (o que o mapa usa)
+curl "localhost:3000/api/leiseca?debug=1"  # últimos dias lidos + nota de cada linha
+```
+
+Variáveis opcionais: `LEISECA=0` desliga; `LEISECA_UA` define o User-Agent
+enviado ao Nominatim/Overpass (a política deles pede identificar a aplicação,
+de preferência com um contato); `LEISECA_OVERPASS` troca a lista de servidores
+Overpass. A pasta `data/` precisa ter permissão de escrita.
 
 ## ⚙️ Configuração do proxy de câmeras
 

@@ -1,6 +1,7 @@
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
+const leiseca = require('./leiseca');
 
 const app = express();
 const PORT = 3000;
@@ -159,6 +160,18 @@ app.post('/heartbeat', rawBody, (req, res) =>
 app.post('/stop', rawBody, (req, res) =>
     proxySignal(`${PLAYER}/session/stop/`, 'application/json', req.body || '{}', res));
 
+// ---- Operações da Lei Seca (#ResumoBOLS do @leisecarj_) ---------------------
+// Lê o resumo em texto no site leisecarj.rio.br a cada 30 min, localiza cada
+// operação com OpenStreetMap e guarda tudo em data/leiseca.json (veja leiseca.js).
+// A operação do dia D some do mapa em D+1 às 07:00. LEISECA=0 desliga.
+if (process.env.LEISECA !== '0') leiseca.start();
+app.get('/api/leiseca', (req, res) => {
+    cors(res);
+    res.set('Cache-Control', 'public, max-age=300');
+    // ?debug=1 mostra os últimos dias lidos e como cada linha foi localizada
+    res.json(req.query.debug ? leiseca.getDebug() : leiseca.getActive());
+});
+
 // Rota legada (arquivo local antigo do feed cocr; não é mais usada pelo site)
 app.get('/api/cameras', (req, res) => {
     try {
@@ -188,4 +201,5 @@ app.listen(PORT, () => {
     console.log(`Servidor rodando em http://localhost:${PORT}`);
     console.log(`  Lista (proxy):  http://localhost:${PORT}/api/cameras-live`);
     console.log(`  Sinalização:    POST /session/start/:apiId, /whep/:sessionId, /heartbeat, /stop`);
+    console.log(`  Lei Seca:       http://localhost:${PORT}/api/leiseca  (?debug=1)`);
 });
