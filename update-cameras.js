@@ -11,8 +11,9 @@ const path = require('path');
 const COR = 'https://appcor.cor-rio.work';
 const API = COR + '/api/cameras/?limit=0';
 const OUT = path.join(__dirname, 'public', 'cameras.json');
-// Sem o Origin/Referer do próprio COR a API responde 403 (desde 24/10/2026).
-const COR_HEADERS = { Origin: COR, Referer: COR + '/' };
+// Sem o Origin/Referer/User-Agent do próprio COR a API responde 403.
+const COR_UA = 'Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36';
+const COR_HEADERS = { Origin: COR, Referer: COR + '/', 'User-Agent': COR_UA };
 
 // A API alterna entre a lista completa e uma "lite" (menos câmeras).
 // Buscamos até vir a completa, para não gravar uma lista parcial.
