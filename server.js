@@ -10,9 +10,9 @@ const PORT = 3000;
 const COR = 'https://appcor.cor-rio.work';
 const COR_API = COR + '/api/cameras/';
 const PLAYER = COR + '/api/camera/player';
-// Header que faz o COR aceitar a sinalização (same-origin). Sem ele: 403.
-// Desde 24/10/2026 a LISTA também exige (responde 403 "Acesso não permitido.").
-const COR_HEADERS = { Origin: COR, Referer: COR + '/' };
+// Header que faz o COR aceitar a sinalização (same-origin) e simula Android WebView.
+const COR_UA = 'Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36';
+const COR_HEADERS = { Origin: COR, Referer: COR + '/', 'User-Agent': COR_UA };
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
